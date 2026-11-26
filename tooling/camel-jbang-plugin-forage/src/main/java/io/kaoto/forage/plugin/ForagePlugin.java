@@ -7,9 +7,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.apache.camel.dsl.jbang.core.commands.CamelJBangMain;
 import org.apache.camel.dsl.jbang.core.common.CamelJBangPlugin;
+import org.apache.camel.dsl.jbang.core.common.CommandLineHelper;
 import org.apache.camel.dsl.jbang.core.common.CommandTree;
 import org.apache.camel.dsl.jbang.core.common.Plugin;
 import org.apache.camel.dsl.jbang.run.common.PluginExporter;
@@ -29,6 +31,15 @@ import io.kaoto.forage.plugin.config.ConfigWriteCommand;
 public class ForagePlugin implements Plugin {
 
     private static final Logger LOG = LoggerFactory.getLogger(ForagePlugin.class);
+
+    /** Set by a run, taken by its own getDependencies call. */
+    private static final AtomicBoolean RUN_STARTED = new AtomicBoolean();
+
+    /**
+     * Set in this JVM by a run to the modules it translated (comma separated): an export without it reuses earlier run
+     * data, an export translates only these modules.
+     */
+    static final String FRESH_RUN = "forage.quarkus.translation.fresh";
 
     @Override
     public void customize(CommandTree commandLine, CamelJBangMain main) {
@@ -63,13 +74,9 @@ public class ForagePlugin implements Plugin {
             @Override
             public Set<String> getDependencies(org.apache.camel.dsl.jbang.run.common.RuntimeType runtimeType) {
                 CamelCompatibility.warnIfIncompatible();
-                // gather dependencies across all (enabled) export customizers for the specific runtime
-                return ExportHelper.getAllCustomizers()
-                        .filter(ExportCustomizer::isEnabled)
-                        .map(exportCustomizer ->
-                                exportCustomizer.resolveRuntimeDependencies(RuntimeType.fromValue(runtimeType.name())))
-                        .flatMap(Set::stream)
-                        .collect(Collectors.toSet());
+                return dependencies(
+                        RuntimeType.fromValue(runtimeType.name()),
+                        CommandLineHelper.getWorkDir().resolve("work/src/main/resources"));
             }
 
             @Override
@@ -84,8 +91,77 @@ public class ForagePlugin implements Plugin {
         });
     }
 
+    static Set<String> dependencies(RuntimeType runtime, Path exportedResources) {
+        boolean run = RUN_STARTED.getAndSet(false);
+        Set<String> quarkusModules = Set.of();
+        if (runtime == RuntimeType.QUARKUS) {
+            // only the silent run of an export has the Quarkus runtime; Camel JBang writes its dependencies into the
+            // run data the export reads back, so it leaves out the Forage artifacts of the translated modules too
+            quarkusModules = run ? runQuarkusModules() : exportQuarkusConfig(exportedResources);
+        }
+        // gather dependencies across all (enabled) export customizers for the specific runtime
+        return ExportHelper.getAllCustomizers(quarkusModules)
+                .filter(ExportCustomizer::isEnabled)
+                .map(exportCustomizer -> exportCustomizer.resolveRuntimeDependencies(runtime))
+                .flatMap(Set::stream)
+                .collect(Collectors.toSet());
+    }
+
+    /** Called when a Camel JBang run starts. */
+    static void runStarted() {
+        RUN_STARTED.set(true);
+        System.setProperty(FRESH_RUN, "");
+    }
+
+    /**
+     * The modules the export will translate, from the project files (the export work directory may be left over from
+     * an earlier export); writes nothing.
+     */
+    private static Set<String> runQuarkusModules() {
+        if (booleanOverride("forage.quarkus.translation.skip", "FORAGE_QUARKUS_TRANSLATION_SKIP")) {
+            return Set.of();
+        }
+        try {
+            String configDir = System.getProperty("forage.config.dir");
+            Set<String> modules = QuarkusExport.modules(Path.of(configDir == null ? "" : configDir));
+            System.setProperty(FRESH_RUN, String.join(",", modules));
+            return modules;
+        } catch (Exception e) {
+            // the export then translates nothing
+            return Set.of();
+        }
+    }
+
+    /**
+     * Writes the Forage JDBC / default Artemis JMS configuration as quarkus.* keys into the exported resources, and
+     * returns the translated modules. Camel JBang calls getDependencies after it wrote them.
+     */
+    private static Set<String> exportQuarkusConfig(Path resources) {
+        if (booleanOverride("forage.quarkus.translation.skip", "FORAGE_QUARKUS_TRANSLATION_SKIP")) {
+            return Set.of();
+        }
+        Printer printer = new Printer.SystemOutPrinter();
+        String runModules = System.getProperty(FRESH_RUN);
+        if (runModules == null) {
+            printer.println(
+                    "Forage configuration stays as forage.* configuration: the export reuses earlier run data.");
+            return Set.of();
+        }
+        try {
+            QuarkusExport.Result result = QuarkusExport.export(resources, Set.of(runModules.split(",")));
+            result.notes().forEach(printer::println);
+            return result.modules();
+        } catch (Exception e) {
+            // never fail where the export without translation works; the message holds no values
+            printer.println("Forage configuration stays as forage.* configuration: "
+                    + e.getClass().getSimpleName());
+            return Set.of();
+        }
+    }
+
     private void beforeRun(KameletMain main, List<String> files) {
-        CamelCompatibility.warnIfIncompatible();
+                CamelCompatibility.warnIfIncompatible();
+        runStarted();
         resolveConfigDir(files);
         propagateProfile(main);
         addCatalogDrivenRepos(main);

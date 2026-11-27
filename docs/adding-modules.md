@@ -279,7 +279,41 @@ public class MyModuleDescriptor implements ForageModuleDescriptor<MyModuleConfig
 - `modulePrefix()` must match the segment after `forage.` in property names
 - `translateProperties()` is only needed when Quarkus creates the primary bean natively — return empty map if Forage creates all beans
 - `auxiliaryBeans()` returns beans that must be created alongside the primary bean (e.g., aggregation repositories for JDBC)
-- Quarkus export: declare either `quarkusProperties()` (with `quarkusIgnoredProperties()`, `quarkusHandledProperties()`, `quarkusRequiredProperties()` and `quarkusSelector()` as needed) or `quarkusUnsupportedReason()`. The catalog build reads them by name into the catalog's `quarkus*` fields; `QuarkusPropertiesCatalogTest` in `forage-catalog` fails a descriptor with neither. See `JdbcModuleDescriptor` and `JmsModuleDescriptor`
+- Quarkus export: declare exactly one of `quarkusProperties()`, `quarkusBean()` or `quarkusUnsupportedReason()` (see below; `quarkusIgnoredProperties()`, `quarkusHandledProperties()`, `quarkusRequiredProperties()` and `quarkusSelector()` as needed). The catalog build reads them by name into the catalog's `quarkus*` fields; `QuarkusPropertiesCatalogTest` in `forage-catalog` fails a descriptor with none or several. See `JdbcModuleDescriptor`, `JmsModuleDescriptor` and `TlsModuleDescriptor`
+
+### Quarkus export (`camel export --runtime=quarkus`)
+
+Every descriptor declares exactly one of these (read by the catalog build, checked by `QuarkusPropertiesCatalogTest`):
+
+- `quarkusProperties()`: a Quarkus extension builds the bean from `quarkus.*` keys (JDBC, JMS).
+- `quarkusBean()`: no extension does, but plain Camel `camel.beans.*` keys can (InfluxDB 1, Spring RabbitMQ, TLS).
+- `quarkusUnsupportedReason()`: neither; the module stays `forage.*` and the export prints the reason.
+
+`quarkusBean()` returns a `QuarkusBean` (Forage keys after `forage.<module>.`):
+
+```java
+new QuarkusBean(
+        List.of("#class:org.influxdb.InfluxDBFactory#connect('{url}','{username}','{password}')",
+                "#class:org.influxdb.InfluxDBFactory#connect('{url}')"), // create: first whose {keys} are set
+        Map.of(),                                  // properties: Forage key -> bean properties (dotted: nested)
+        Map.of(),                                  // nested: bean property -> #class: value
+        List.of(),                                 // reflection: classes reached through getters
+        List.of("org.influxdb:influxdb-java"),     // indexDependencies (Jandex, for native)
+        List.of(),                                 // resources: keys naming a classpath resource
+        Map.of(),                                  // requires: bean ("") or nested bean -> keys, one must be set
+        Map.of(),                                  // values: Forage key -> the values Camel reads
+        List.of());                                // nativeBuildArgs: native-image arguments
+```
+
+The export writes `camel.beans.<name>` keys, `quarkus.camel.native.reflection.include-patterns` for the `#class:` types
+and `reflection`, `quarkus.index-dependency.*`, `quarkus.native.resources.includes` and
+`quarkus.native.additional-build-args`. A `{key}` argument is passed as a String (`'#valueAs(java.lang.String):...'`),
+so `123`, `true` or `null` still match a `String` parameter. A key Forage ignores goes into
+`quarkusIgnoredProperties()` (Spring RabbitMQ `automatic.recovery.enabled`); a bean key cannot be ignored or handled,
+a nested value must start with `#class:` and an index dependency is `groupId:artifactId` (the catalog build checks it). The export checks the exported values; the exported app warns, before Camel creates the
+beans (with `quarkus.camel.event-bridge.enabled=true`, the default), about a `FORAGE_*` / `-Dforage.*` value the bean
+cannot use, e.g. a `#bean:` / `#class:` reference Camel would resolve. Map only what the bean takes as it is: a key set but not mapped (a
+unit conversion, a list, a `byte[]`) keeps the module on `forage.*`. Check the exported app on JVM and native.
 
 ---
 

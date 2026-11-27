@@ -549,18 +549,15 @@ class QuarkusExportTest {
      */
     @Test
     void keepsModulesWithoutQuarkusMetadataOnForage() throws IOException {
-        assertThat(QuarkusExport.table(ForageCatalogReader.getInstance())).containsOnlyKeys("jdbc", "jms");
+        assertThat(QuarkusExport.table(ForageCatalogReader.getInstance()))
+                .containsOnlyKeys("influxdb", "jdbc", "jms", "rabbitmq", "tls");
         Map<String, String> files = Map.of(
                 "forage-agent-factory.properties",
                 "forage.agent.model.kind=ollama\nforage.agent.model.name=granite4:3b\n",
                 "forage-cxf.properties",
                 "forage.cxf.address=http://localhost:8080/hello\n",
-                "forage-influxdb.properties",
-                "forage.influxdb.url=http://localhost:8086\n",
-                "forage-spring-rabbitmq.properties",
-                "forage.rabbitmq.host=localhost\n",
                 "forage-security-tls.properties",
-                "forage.tls.keystore.path=keystore.p12\nforage.tls.keystore.type=PKCS12\n");
+                "forage.tls.keystore.path=keystore.p12\nforage.tls.cipher.suites=TLS_AES_128_GCM_SHA256\n");
         for (var file : files.entrySet()) {
             Files.writeString(project.resolve(file.getKey()), file.getValue());
             Files.writeString(resources.resolve(file.getKey()), file.getValue());
@@ -576,7 +573,7 @@ class QuarkusExportTest {
         assertThat(resources.resolve("application.properties")).doesNotExist();
         assertThat(run).isEqualTo(untranslated);
         assertThat(exported).isEqualTo(untranslated);
-        for (String module : List.of("agent", "cxf", "influxdb", "rabbitmq", "tls")) {
+        for (String module : List.of("agent", "cxf", "tls")) {
             assertThat(untranslated).anyMatch(d -> d.startsWith("mvn:io.kaoto.forage:") && d.contains(module));
         }
     }
@@ -596,8 +593,7 @@ class QuarkusExportTest {
         assertThat(result.properties()).isEmpty();
         assertThat(result.notes())
                 .containsExactly(
-                        "Forage cxf stays as forage.* configuration: quarkus-cxf configures JAX-WS services,"
-                                + " not Camel CxfEndpoint beans.",
+                        "Forage cxf stays as forage.* configuration: " + reasons.get("cxf") + ".",
                         "Forage spring.security stays as forage.* configuration: " + reasons.get("spring.security")
                                 + ".");
     }
@@ -742,6 +738,8 @@ class QuarkusExportTest {
                         new TreeSet<>(Set.of(JDBC_FILE, JMS_FILE)),
                         Set.of("forage.ds1.jdbc.username"),
                         Map.of(),
+                        Map.of(),
+                        Map.of(),
                         List.of()));
         System.setProperty("forage.config.dir", configDir.toString());
         System.setProperty("forage.home.dir", home.toString());
@@ -749,7 +747,8 @@ class QuarkusExportTest {
         try (URLClassLoader loader =
                 new URLClassLoader(new URL[] {classes.toUri().toURL()}, null)) {
             Class<?> warning = loader.loadClass("org.acme." + QuarkusExport.WARNING_CLASS);
-            Method onStart = warning.getDeclaredMethod("onStart", loader.loadClass("io.quarkus.runtime.StartupEvent"));
+            Method onStart = warning.getDeclaredMethod(
+                    "onStart", loader.loadClass("org.apache.camel.quarkus.main.events.BeforeConfigure"));
             onStart.setAccessible(true);
             Object bean = warning.getDeclaredConstructor().newInstance();
             List<?> warnings = (List<?>) loader.loadClass("org.jboss.logging.Logger")
@@ -803,6 +802,8 @@ class QuarkusExportTest {
                         Set.of(),
                         Set.of("forage.my-ds.jdbc.username", "forage.jms.kind", "forage.jms.pool.enabled"),
                         Map.of("forage.jms.kind", "artemis", "forage.jms.pool.enabled", "true"),
+                        Map.of(),
+                        Map.of(),
                         List.of()));
 
         assertThat(startWithEnvironment(
@@ -832,7 +833,7 @@ class QuarkusExportTest {
     }
 
     /** Runs the compiled startup warning in a JVM with these environment variables; returns what it warned. */
-    private static String startWithEnvironment(Path classes, Path dir, Map<String, String> env) throws Exception {
+    static String startWithEnvironment(Path classes, Path dir, Map<String, String> env) throws Exception {
         ProcessBuilder builder = new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                         "-Dforage.home.dir=" + dir,
@@ -850,7 +851,7 @@ class QuarkusExportTest {
     }
 
     /** Writes the startup warning of {@code result} and compiles it, with stubs of the Quarkus API it uses. */
-    private static void compileWarning(Path src, Path classes, QuarkusExport.Result result) throws IOException {
+    static void compileWarning(Path src, Path classes, QuarkusExport.Result result) throws IOException {
         QuarkusExport.writeWarning(src, "org.acme", result);
         // the Quarkus API it uses
         Map<String, String> stubs = Map.of(
@@ -864,8 +865,17 @@ class QuarkusExportTest {
                     }
                 }
                 """,
-                "io/quarkus/runtime/StartupEvent.java",
-                "package io.quarkus.runtime; public class StartupEvent {}",
+                "org/apache/camel/quarkus/main/events/BeforeConfigure.java",
+                "package org.apache.camel.quarkus.main.events; public class BeforeConfigure {}",
+                "io/quarkus/runtime/ImageMode.java",
+                """
+                package io.quarkus.runtime;
+                public enum ImageMode {
+                    JVM, NATIVE_RUN;
+                    public static ImageMode current() { return System.getenv("TEST_NATIVE_IMAGE") != null ? NATIVE_RUN : JVM; }
+                    public boolean isNativeImage() { return this == NATIVE_RUN; }
+                }
+                """,
                 "jakarta/enterprise/context/ApplicationScoped.java",
                 "package jakarta.enterprise.context; public @interface ApplicationScoped {}",
                 "jakarta/enterprise/event/Observes.java",

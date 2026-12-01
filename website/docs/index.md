@@ -94,10 +94,12 @@ Forage publishes release streams so you can match your Apache Camel version:
     | Forage | Apache Camel |
     |--------|-------------|
     | 1.7.0 | 4.23.0 |
+    | 1.6.3 | 4.22.3 |
     | 1.6.2 | 4.22.2 |
     | 1.6.1 | 4.22.1 |
     | 1.6.0 | 4.22.0 |
     | 1.5.0 | 4.20.0 |
+    | 1.4.3 | 4.18.6 |
     | 1.4.2 | 4.18.5 |
     | 1.4.1 | 4.18.4 |
     | 1.4.0 | 4.18.3 |

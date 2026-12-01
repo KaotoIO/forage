@@ -76,11 +76,11 @@ Forage reads these properties and registers a fully configured `CxfEndpoint` bea
                       <name>Forage</name>
                     </sayHello>
             - setHeader:
-                name: operationName
+                name: CamelCxfOperationName
                 constant:
                   expression: sayHello
             - setHeader:
-                name: operationNamespace
+                name: CamelCxfOperationNamespace
                 constant:
                   expression: "http://example.com/hello"
             - to:
@@ -100,8 +100,8 @@ Forage reads these properties and registers a fully configured `CxfEndpoint` bea
                 .setBody(constant(
                     "<sayHello xmlns=\"http://example.com/hello\">"
                     + "<name>Forage</name></sayHello>"))
-                .setHeader("operationName", constant("sayHello"))
-                .setHeader("operationNamespace",
+                .setHeader("CamelCxfOperationName", constant("sayHello"))
+                .setHeader("CamelCxfOperationNamespace",
                     constant("http://example.com/hello"))
                 .to("cxf:bean:helloClient")
                 .log("SOAP response: ${body}");
@@ -109,7 +109,7 @@ Forage reads these properties and registers a fully configured `CxfEndpoint` bea
     }
     ```
 
-The route constructs the XML body matching the `sayHello` operation's input message, sets the `operationName` and `operationNamespace` headers for CXF dispatch, and sends to the auto-configured endpoint.
+The route constructs the XML body matching the `sayHello` operation's input message, sets the `CamelCxfOperationName` and `CamelCxfOperationNamespace` headers for CXF dispatch, and sends to the auto-configured endpoint.
 
 ## Prerequisites
 

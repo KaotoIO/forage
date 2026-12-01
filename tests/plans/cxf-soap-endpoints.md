@@ -318,14 +318,7 @@ cat > "${PROJECT_DIR}/route.camel.yaml" << 'ROUTE'
                     <sayHello xmlns="http://example.com/hello"><name>Forage</name></sayHello>
                   </soap:Body>
                 </soap:Envelope>
-        - setHeader:
-            name: operationName
-            constant:
-              expression: sayHello
-        - setHeader:
-            name: operationNamespace
-            constant:
-              expression: "http://example.com/hello"
+        # helloClient has no WSDL: CXF dispatches the payload with its default operation
         - to:
             uri: cxf:bean:helloClient
         - log:

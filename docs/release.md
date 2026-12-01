@@ -2,7 +2,7 @@
 
 Releases are fully automated by the `release` GitHub workflow. It runs
 `maven-release-plugin` (`release:prepare` + `release:perform`), publishes to Maven Central,
-updates the website version in `website/mkdocs.yml` on `main`, and creates the GitHub
+updates the website versions in `website/mkdocs.yml` on `main`, and creates the GitHub
 release with JReleaser.
 
 The workflow takes two inputs:
@@ -37,6 +37,12 @@ After the workflow completes, check that:
 - `website/mkdocs.yml` on `main` shows the new version,
 - the artifacts are visible on Maven Central.
 
-The Camel version keys in `website/mkdocs.yml` (`camel_lts_version`,
-`camel_previous_lts_version`, `camel_latest_version`) and the versions in `README.md` are
-**not** updated by the workflow and must be bumped manually when the Camel line changes.
+For the released stream, the workflow sets both the Forage version key and the Camel version
+key in `website/mkdocs.yml` (`main` → `forage_version` / `camel_lts_version`, `camel-4.18.x` →
+`forage_previous_lts_version` / `camel_previous_lts_version`, `camel-latest` →
+`forage_latest_version` / `camel_latest_version`). The Camel version is read from
+`camel.version` in the `pom.xml` of the release tag.
+
+The workflow does **not** update the "All releases" table in `website/docs/index.md` or the
+Camel version in `README.md`: add the new row to the table on `main` after the release, and
+bump the README as part of the Camel alignment.

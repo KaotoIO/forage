@@ -55,9 +55,9 @@ Use the `addresses` property to connect to a RabbitMQ cluster. When set, it take
 
 ```properties
 forage.rabbitmq.addresses=broker1:5672,broker2:5672,broker3:5672
-forage.rabbitmq.automatic.recovery.enabled=true
-forage.rabbitmq.network.recovery.interval=5000
 ```
+
+Spring AMQP reconnects on its own when a connection is lost, so the RabbitMQ client's automatic recovery stays off: `forage.rabbitmq.automatic.recovery.enabled` defaults to `false`. Setting it to `true` has no effect, because Spring AMQP turns it back off and logs a warning.
 
 ## Health and Metrics
 

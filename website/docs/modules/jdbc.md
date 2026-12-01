@@ -100,6 +100,20 @@ enlists connections in the Narayana transaction manager (initialized from the
     the server, port, database and any `:property=value;` settings from `forage.jdbc.url` and
     passes them to the driver one by one. Use a type 4 URL (`jdbc:db2://server:port/database`).
 
+!!! note "Quarkus"
+    On Quarkus the transaction mode is fixed when the application is built: set
+    `forage.jdbc.transaction.enabled=true` in the configuration the build reads. Forage then sets
+    `quarkus.datasource."<name>".jdbc.transactions=xa` for PostgreSQL, MySQL and SQL Server.
+    It doesn't for MariaDB and H2, whose XA datasources would drop the driver properties, nor for
+    DB2 and Oracle, which need more than the JDBC URL in XA mode: by default those datasources join
+    JTA transactions without a two-phase commit, and Forage logs a warning. Set
+    `quarkus.datasource."<name>".jdbc.transactions=xa` yourself to use XA with them, with the
+    driver properties in the JDBC URL where the XA datasource has no setter for them.
+
+    With XA, a transaction that spans more than one resource (for example a database and a JMS
+    broker) prepares on the database, which PostgreSQL rejects unless `max_prepared_transactions`
+    is above 0: see [Distributed XA transactions](../examples/transactions/distributed-xa.md).
+
 ## Crash Recovery
 
 If the application crashes between the prepare and commit phase of an XA transaction, the

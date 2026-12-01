@@ -20,8 +20,16 @@ on:
 # artifacts as missing: offline-first plugin resolution silently drops the Forage
 # plugin's dependencies (NoClassDefFoundError on plugin load), and older Camel versions
 # re-download everything. Keep the legacy ID-only tracking for the shared local repository.
+#
+# The retryHandler options make Maven retry longer when Maven Central rate-limits the
+# runners (HTTP 429): aether.connector.* for Maven 3.9, aether.transport.* for Maven 3.10.
 env:
-  MAVEN_ARGS: -Daether.system.trackingRepositoryKeyFunction=nid
+  MAVEN_ARGS: >-
+    -Daether.system.trackingRepositoryKeyFunction=nid
+    -Daether.connector.http.retryHandler.count=8
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.count=8
+    -Daether.transport.http.retryHandler.interval=10000
 
 jobs:
   build:
@@ -81,8 +89,10 @@ jobs:
           mvn -v | head -1
           find ~/.m2/repository -name _remote.repositories -exec sed -i -E 's/>central-[0-9a-f]{40}=/>central=/' {} +
           echo "Remaining hashed tracking entries: $(grep -rhoE '>[a-z.-]+-[0-9a-f]{40}=' ~/.m2/repository --include=_remote.repositories | wc -l)"
+      # The failsafe plugin by its coordinates: the "failsafe:" prefix makes Maven fetch the
+      # maven-metadata.xml of every plugin group from Maven Central on each run.
       - name: Run integration tests (${{ matrix.module }} / ${{ matrix.runtime }})
-        run: mvn -B --no-transfer-progress '-Dsurefire.rerunFailingTestsCount=2' '-Dci.env.name=github.com' verify failsafe:verify --file integration-tests/${{ matrix.module }}
+        run: mvn -B --no-transfer-progress '-Dsurefire.rerunFailingTestsCount=2' '-Dci.env.name=github.com' verify org.apache.maven.plugins:maven-failsafe-plugin:verify --file integration-tests/${{ matrix.module }}
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

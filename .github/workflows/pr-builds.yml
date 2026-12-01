@@ -27,6 +27,13 @@ on:
 
 env:
   PROJECTS: ${{ github.workspace }}
+  # Retry longer when Maven Central rate-limits the runners (HTTP 429):
+  # aether.connector.* for Maven 3.9, aether.transport.* for Maven 3.10
+  MAVEN_ARGS: >-
+    -Daether.connector.http.retryHandler.count=8
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.count=8
+    -Daether.transport.http.retryHandler.interval=10000
 
 jobs:
   build:
@@ -49,7 +56,17 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: maven
+      # Restore only: pull request caches are not shared with other pull requests and would
+      # crowd the base branch caches out of the repository's cache budget. The caches are saved
+      # by warm-maven-caches.yml on pushes to main.
+      - name: Restore Maven repository
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
+            maven-${{ runner.os }}-
       - name: Build with Maven
         run: mvn -B --no-transfer-progress '-Dsurefire.rerunFailingTestsCount=2' '-Dci.env.name=github.com' package --file pom.xml
 

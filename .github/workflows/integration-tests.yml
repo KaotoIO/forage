@@ -5,6 +5,19 @@
 # test module against each runtime in parallel. This replaces the former single
 # sequential job that took ~45 minutes; wall clock is now roughly the build job
 # plus the slowest matrix cell.
+#
+# Maven repository cache:
+# - The build job restores the newest "maven-<os>-" cache of the branch, preferring one built
+#   from the same pom.xml files, and shares what it downloads with the matrix jobs, which
+#   restore the same cache. Nothing is saved by pull request builds.
+# - On push builds, every job also shares the files it downloaded
+#   (.github/scripts/maven-repository-delta.sh), and the save-maven-cache job merges them into
+#   the next cache. The cache then also holds what the integration tests download at runtime
+#   (Camel JBang, Kamelets, the dependencies of the exported Quarkus and Spring Boot projects),
+#   which the matrix jobs would otherwise all fetch from Maven Central at once.
+# - The cache keeps growing with each dependency upgrade: above MAVEN_CACHE_MAX_MB, a push
+#   build starts over from an empty repository and publishes a new cache.
+# - Deleting the older caches of the branch needs actions: write, which main-build.yml grants.
 
 name: Integration Tests
 
@@ -12,7 +25,8 @@ on:
   workflow_call:
 
 # WORKAROUND for CAMEL-25921 (https://issues.apache.org/jira/browse/CAMEL-25921).
-# Remove this env block once the Camel version used by Forage (camel.version) ships the fix.
+# Remove the trackingRepositoryKeyFunction option once the Camel version used by Forage
+# (camel.version) ships the fix.
 #
 # Maven 3.10 (Resolver 2.0.23+) records artifact provenance in the local repository as
 # "<id>-<url hash>". The resolver embedded in Camel JBang only understands the legacy
@@ -20,12 +34,25 @@ on:
 # artifacts as missing: offline-first plugin resolution silently drops the Forage
 # plugin's dependencies (NoClassDefFoundError on plugin load), and older Camel versions
 # re-download everything. Keep the legacy ID-only tracking for the shared local repository.
+#
+# The retryHandler options make Maven retry longer when Maven Central rate-limits the
+# runners (HTTP 429): aether.connector.* for Maven 3.9, aether.transport.* for Maven 3.10.
+# They do not reach the resolver embedded in Camel JBang.
 env:
-  MAVEN_ARGS: -Daether.system.trackingRepositoryKeyFunction=nid
+  MAVEN_ARGS: >-
+    -Daether.system.trackingRepositoryKeyFunction=nid
+    -Daether.connector.http.retryHandler.count=8
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.count=8
+    -Daether.transport.http.retryHandler.interval=10000
+  MAVEN_CACHE_MAX_MB: 3000
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      # The cache every job of this run starts from; empty when the build started over
+      cache-key: ${{ steps.size.outputs.reset != 'true' && steps.restore.outputs.cache-matched-key || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up JDK 21
@@ -33,7 +60,28 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: maven
+      - name: Restore Maven repository
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
+            maven-${{ runner.os }}-
+      # Push builds only: they publish the smaller replacement
+      - name: Start over when the Maven repository is too large
+        id: size
+        if: github.event_name == 'push'
+        run: |
+          size=$(du -sm ~/.m2/repository 2>/dev/null | cut -f1 || true)
+          echo "Restored Maven repository: ${size:-0} MB (limit ${MAVEN_CACHE_MAX_MB} MB)"
+          if [ "${size:-0}" -gt "${MAVEN_CACHE_MAX_MB}" ]; then
+            rm -rf ~/.m2/repository
+            echo "reset=true" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Mark the restored Maven repository
+        run: mkdir -p ~/.m2/repository && touch "${{ runner.temp }}/m2-restored"
       - name: Build with Maven (unit tests, skip integration tests)
         run: mvn -B --no-transfer-progress '-Dsurefire.rerunFailingTestsCount=2' '-Dci.env.name=github.com' -DskipITs install --file pom.xml
       - name: Package built SNAPSHOT artifacts
@@ -43,6 +91,14 @@ jobs:
         with:
           name: forage-m2
           path: ${{ runner.temp }}/forage-m2.tgz
+          retention-days: 1
+      - name: Package downloaded dependencies
+        run: .github/scripts/maven-repository-delta.sh "${{ runner.temp }}/m2-restored" "${{ runner.temp }}/m2-delta.tgz"
+      - name: Share downloaded dependencies
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m2-delta-build
+          path: ${{ runner.temp }}/m2-delta.tgz
           retention-days: 1
 
   integration-tests:
@@ -64,14 +120,32 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: maven
+      - name: Restore Maven repository
+        if: needs.build.outputs.cache-key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ needs.build.outputs.cache-key }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
+            maven-${{ runner.os }}-
+      - name: Restore the dependencies the build downloaded
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m2-delta-build
+          path: ${{ runner.temp }}/m2-delta-build
+      - name: Add them to the Maven repository
+        run: |
+          mkdir -p ~/.m2/repository
+          tar -xzf "${{ runner.temp }}/m2-delta-build/m2-delta.tgz" -C ~/.m2/repository
+          touch "${{ runner.temp }}/m2-restored"
       - name: Restore built SNAPSHOT artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: forage-m2
           path: ${{ runner.temp }}
       - name: Install built SNAPSHOT artifacts into local repository
-        run: mkdir -p ~/.m2/repository && tar -xzf ${{ runner.temp }}/forage-m2.tgz -C ~/.m2/repository
+        run: tar -xzf ${{ runner.temp }}/forage-m2.tgz -C ~/.m2/repository
       # WORKAROUND for CAMEL-25921, see the env block above. MAVEN_ARGS does not cover every
       # writer: the shared local repository still ends up with "central-<url hash>" entries,
       # and a BOM tracked only that way (e.g. after a version bump) makes Camel JBang drop the
@@ -79,10 +153,14 @@ jobs:
       - name: Normalize local repository tracking for Camel JBang
         run: |
           mvn -v | head -1
-          find ~/.m2/repository -name _remote.repositories -exec sed -i -E 's/>central-[0-9a-f]{40}=/>central=/' {} +
+          # Only the files that need it: rewriting the others would put them in this job's delta
+          { grep -rlE '>central-[0-9a-f]{40}=' ~/.m2/repository --include=_remote.repositories || true; } \
+            | xargs -r sed -i -E 's/>central-[0-9a-f]{40}=/>central=/'
           echo "Remaining hashed tracking entries: $(grep -rhoE '>[a-z.-]+-[0-9a-f]{40}=' ~/.m2/repository --include=_remote.repositories | wc -l)"
+      # The failsafe plugin by its coordinates: the "failsafe:" prefix makes Maven fetch the
+      # maven-metadata.xml of every plugin group from Maven Central on each run.
       - name: Run integration tests (${{ matrix.module }} / ${{ matrix.runtime }})
-        run: mvn -B --no-transfer-progress '-Dsurefire.rerunFailingTestsCount=2' '-Dci.env.name=github.com' verify failsafe:verify --file integration-tests/${{ matrix.module }}
+        run: mvn -B --no-transfer-progress '-Dsurefire.rerunFailingTestsCount=2' '-Dci.env.name=github.com' verify org.apache.maven.plugins:maven-failsafe-plugin:verify --file integration-tests/${{ matrix.module }}
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -93,3 +171,79 @@ jobs:
             **/target/surefire-reports/
             **/target/.run/
           retention-days: 7
+      - name: Package downloaded dependencies
+        if: always() && github.event_name == 'push'
+        run: .github/scripts/maven-repository-delta.sh "${{ runner.temp }}/m2-restored" "${{ runner.temp }}/m2-delta.tgz"
+      - name: Share downloaded dependencies
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m2-delta-it-${{ matrix.module }}-${{ matrix.runtime }}
+          path: ${{ runner.temp }}/m2-delta.tgz
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # Push builds only: merges what every job downloaded into the next cache.
+  save-maven-cache:
+    needs: [ build, integration-tests ]
+    if: always() && github.event_name == 'push' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same cache the other jobs started from: a cache made of the deltas alone would miss
+      # every dependency that did not change.
+      - name: Restore Maven repository
+        id: baseline
+        if: needs.build.outputs.cache-key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ needs.build.outputs.cache-key }}
+      - name: Download the dependencies the build downloaded
+        id: build-delta
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m2-delta-build
+          path: ${{ runner.temp }}/m2-deltas/0-build
+      - name: Download the dependencies the integration tests downloaded
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: m2-delta-it-*
+          path: ${{ runner.temp }}/m2-deltas/1-it
+      # A push that overlaps with this one may have replaced the starting cache already, and
+      # the build delta expires after a day: publish nothing rather than an incomplete cache.
+      - name: Check that a complete cache can be published
+        id: complete
+        env:
+          STARTED_FROM: ${{ needs.build.outputs.cache-key }}
+          BASELINE_RESTORED: ${{ steps.baseline.outputs.cache-hit }}
+          BUILD_DELTA: ${{ steps.build-delta.outcome }}
+        run: |
+          if [ "${BUILD_DELTA}" != success ]; then
+            echo "The build delta is missing: not publishing a cache"
+          elif [ -n "${STARTED_FROM}" ] && [ "${BASELINE_RESTORED}" != true ]; then
+            echo "The cache ${STARTED_FROM} is gone: not publishing a cache"
+          else
+            echo "publish=true" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Merge them into the Maven repository
+        if: steps.complete.outputs.publish == 'true'
+        run: |
+          mkdir -p ~/.m2/repository
+          python3 .github/scripts/merge-maven-repository-deltas.py "${{ runner.temp }}/m2-deltas" ~/.m2/repository
+          rm -rf ~/.m2/repository/io/kaoto
+          find ~/.m2/repository -name '*.lastUpdated' -delete
+          du -sh ~/.m2/repository
+      - name: Save Maven repository
+        if: steps.complete.outputs.publish == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Delete older Maven caches of this branch
+        if: steps.complete.outputs.publish == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/delete-older-maven-caches.sh "maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}"

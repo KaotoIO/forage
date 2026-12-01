@@ -18,4 +18,8 @@ env:
 jobs:
   build:
     if: github.repository == 'KaotoIO/forage'
+    # actions: write lets the save-maven-cache job delete the caches it replaces
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/integration-tests.yml

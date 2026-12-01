@@ -1,0 +1,86 @@
+# Saves the macOS and Windows Maven repository caches that the pull request builds
+# (pr-builds.yml) restore. Pull request builds never save caches: a cache saved by a pull
+# request is not shared with other pull requests and would crowd the base branch caches
+# out of the repository's 10 GB cache budget. The Linux cache is saved by the
+# save-maven-cache job of integration-tests.yml.
+
+name: Warm Maven caches
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - '**/pom.xml'
+      - .github/workflows/warm-maven-caches.yml
+  # Also weekly, so that a cache that was evicted is rebuilt without waiting for a pom.xml change
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+# actions: write lets the job delete the caches it replaces
+permissions:
+  contents: read
+  actions: write
+
+env:
+  # Retry longer when Maven Central rate-limits the runners (HTTP 429):
+  # aether.connector.* for Maven 3.9, aether.transport.* for Maven 3.10
+  MAVEN_ARGS: >-
+    -Daether.connector.http.retryHandler.count=8
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.count=8
+    -Daether.transport.http.retryHandler.interval=10000
+  # The cache keeps growing with each dependency upgrade: above this size, start over
+  MAVEN_CACHE_MAX_MB: 3000
+
+jobs:
+  warm:
+    if: github.repository == 'KaotoIO/forage'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-latest, windows-latest ]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Restore Maven repository
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
+            maven-${{ runner.os }}-
+      - name: Start over when the Maven repository is too large
+        run: |
+          size=$(du -sm ~/.m2/repository 2>/dev/null | cut -f1 || true)
+          echo "Restored Maven repository: ${size:-0} MB (limit ${MAVEN_CACHE_MAX_MB} MB)"
+          if [ "${size:-0}" -gt "${MAVEN_CACHE_MAX_MB}" ]; then rm -rf ~/.m2/repository; fi
+      # The same command as the pull request build, so the cache also holds what running the
+      # tests needs (the Surefire provider). Test failures do not matter here.
+      - name: Download the build dependencies
+        run: mvn -B --no-transfer-progress '-Dci.env.name=github.com' -Dmaven.test.failure.ignore=true package --file pom.xml
+      - name: Remove Forage SNAPSHOTs and failed-download records
+        run: |
+          rm -rf ~/.m2/repository/io/kaoto
+          find ~/.m2/repository -name '*.lastUpdated' -delete
+          find ~/.m2/repository -name resolver-status.properties -exec perl -i -ne 'print unless /\.error=./' {} +
+          du -sh ~/.m2/repository
+      - name: Save Maven repository
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Delete older Maven caches
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/delete-older-maven-caches.sh "maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}"

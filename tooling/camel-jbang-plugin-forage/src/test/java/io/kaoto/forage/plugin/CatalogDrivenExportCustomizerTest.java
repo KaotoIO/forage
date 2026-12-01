@@ -97,19 +97,43 @@ class CatalogDrivenExportCustomizerTest {
 
     @Test
     void testToJBangDependency() {
-        assertThat(CatalogDrivenExportCustomizer.toJBangDependency("mvn:org.apache.camel.quarkus:camel-quarkus-sql"))
+        RuntimeType quarkus = RuntimeType.QUARKUS;
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency(
+                        "mvn:org.apache.camel.quarkus:camel-quarkus-sql", quarkus))
                 .isEqualTo("camel:sql");
-        assertThat(CatalogDrivenExportCustomizer.toJBangDependency("org.apache.camel.quarkus:camel-quarkus-cxf-soap"))
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency(
+                        "org.apache.camel.quarkus:camel-quarkus-cxf-soap", quarkus))
                 .isEqualTo("camel:cxf-soap");
         // An explicit version is kept
         assertThat(CatalogDrivenExportCustomizer.toJBangDependency(
-                        "mvn:org.apache.camel.quarkus:camel-quarkus-sql:3.40.0"))
+                        "mvn:org.apache.camel.quarkus:camel-quarkus-sql:3.40.0", quarkus))
                 .isEqualTo("mvn:org.apache.camel.quarkus:camel-quarkus-sql:3.40.0");
-        assertThat(CatalogDrivenExportCustomizer.toJBangDependency("io.quarkus:quarkus-jdbc-h2"))
+        // Deployment and support artifacts have no Camel component counterpart
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency(
+                        "org.apache.camel.quarkus:camel-quarkus-sql-deployment", quarkus))
+                .isEqualTo("mvn:org.apache.camel.quarkus:camel-quarkus-sql-deployment");
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency(
+                        "org.apache.camel.quarkus:camel-quarkus-support-spring", quarkus))
+                .isEqualTo("mvn:org.apache.camel.quarkus:camel-quarkus-support-spring");
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency("io.quarkus:quarkus-jdbc-h2", quarkus))
                 .isEqualTo("mvn:io.quarkus:quarkus-jdbc-h2");
-        assertThat(CatalogDrivenExportCustomizer.toJBangDependency("mvn:io.kaoto.forage:forage-jdbc:1.0"))
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency("mvn:io.kaoto.forage:forage-jdbc:1.0", quarkus))
                 .isEqualTo("mvn:io.kaoto.forage:forage-jdbc:1.0");
-        assertThat(CatalogDrivenExportCustomizer.toJBangDependency(null)).isNull();
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency(null, quarkus))
+                .isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = RuntimeType.class,
+            names = {"MAIN", "SPRING_BOOT"})
+    void testToJBangDependencyKeepsCoordinatesOutsideQuarkus(RuntimeType runtime) {
+        // Only Quarkus exports map camel:<name> back to the Camel Quarkus extension
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency(
+                        "org.apache.camel.quarkus:camel-quarkus-sql", runtime))
+                .isEqualTo("mvn:org.apache.camel.quarkus:camel-quarkus-sql");
+        assertThat(CatalogDrivenExportCustomizer.toJBangDependency("org.apache.camel:camel-sql", runtime))
+                .isEqualTo("mvn:org.apache.camel:camel-sql");
     }
 
     @Test

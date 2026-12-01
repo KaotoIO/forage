@@ -27,6 +27,13 @@ on:
 
 env:
   PROJECTS: ${{ github.workspace }}
+  # Retry longer when Maven Central rate-limits the runners (HTTP 429):
+  # aether.connector.* for Maven 3.9, aether.transport.* for Maven 3.10
+  MAVEN_ARGS: >-
+    -Daether.connector.http.retryHandler.count=8
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.transport.http.retryHandler.count=8
+    -Daether.transport.http.retryHandler.interval=10000
 
 jobs:
   build:

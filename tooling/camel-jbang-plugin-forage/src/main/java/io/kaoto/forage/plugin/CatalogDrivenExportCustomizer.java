@@ -29,6 +29,8 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
     private static final String FORAGE_PREFIX = "forage.";
     private static final String MVN_PREFIX = "mvn:";
     private static final String CAMEL_QUARKUS_EXTENSION_PREFIX = "org.apache.camel.quarkus:camel-quarkus-";
+    private static final String CAMEL_QUARKUS_SUPPORT_PREFIX = "support-";
+    private static final String CAMEL_QUARKUS_DEPLOYMENT_SUFFIX = "-deployment";
 
     private Map<String, Map<String, List<String>>> scannedProperties;
     private Boolean enabled;
@@ -55,19 +57,17 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
             // 1. Add the factory variant GAV (or fall back to base if variant doesn't exist)
             var variantGav = catalog.getFactoryVariantGav(factoryTypeKey, variantName);
             if (variantGav.isPresent()) {
-                dependencies.add(toJBangDependency(variantGav.get()));
+                dependencies.add(toJBangDependency(variantGav.get(), runtime));
             } else {
                 // No variant-specific module; use base
                 catalog.getFactoryVariantGav(factoryTypeKey, "base")
-                        .map(CatalogDrivenExportCustomizer::toJBangDependency)
+                        .map(gav -> toJBangDependency(gav, runtime))
                         .ifPresent(dependencies::add);
             }
 
             // 2. Add variant additional dependencies (e.g., camel:sql for camel-quarkus-sql)
             List<String> additionalDeps = catalog.getVariantAdditionalDependencies(factoryTypeKey, variantName);
-            additionalDeps.stream()
-                    .map(CatalogDrivenExportCustomizer::toJBangDependency)
-                    .forEach(dependencies::add);
+            additionalDeps.stream().map(gav -> toJBangDependency(gav, runtime)).forEach(dependencies::add);
 
             // 3. Find bean-name config entries and resolve bean GAVs
             catalog.getFactoryMetadata(factoryTypeKey).ifPresent(metadata -> {
@@ -89,13 +89,13 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
                                     // Add bean GAVs
                                     Collection<String> beanGavs = catalog.getBeanGavs(kind);
                                     beanGavs.stream()
-                                            .map(CatalogDrivenExportCustomizer::toJBangDependency)
+                                            .map(gav -> toJBangDependency(gav, runtime))
                                             .forEach(dependencies::add);
 
                                     // Add bean runtime dependencies for this variant
                                     List<String> beanDeps = catalog.getBeanRuntimeDependencies(kind, variantName);
                                     beanDeps.stream()
-                                            .map(CatalogDrivenExportCustomizer::toJBangDependency)
+                                            .map(gav -> toJBangDependency(gav, runtime))
                                             .forEach(dependencies::add);
                                 }
                             }
@@ -110,7 +110,8 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
             // turns their feature on (for example the agent RAG pipeline). Add each bean artifact
             // whose configuration, or one of whose enabledBy entries, is present in the scanned
             // properties.
-            addConfiguredBeanDependencies(catalog, factoryTypeKey, factoryProperties, variantName, dependencies);
+            addConfiguredBeanDependencies(
+                    catalog, factoryTypeKey, factoryProperties, variantName, runtime, dependencies);
 
             // 4. Check conditional beans for runtime dependencies
             List<ConditionalBeanGroup> conditionalGroups = catalog.getConditionalBeans(factoryTypeKey);
@@ -119,7 +120,7 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
                     List<String> conditionalDeps =
                             catalog.getConditionalRuntimeDependencies(factoryTypeKey, group.getId(), variantName);
                     conditionalDeps.stream()
-                            .map(CatalogDrivenExportCustomizer::toJBangDependency)
+                            .map(gav -> toJBangDependency(gav, runtime))
                             .forEach(dependencies::add);
                 }
             }
@@ -136,19 +137,20 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
             String factoryTypeKey,
             Map<String, List<String>> factoryProperties,
             String variantName,
+            RuntimeType runtime,
             Set<String> dependencies) {
         for (io.kaoto.forage.catalog.model.ForageBean bean : catalog.getAllBeansForFactory(factoryTypeKey)) {
             if (!isConfigured(bean, factoryTypeKey, factoryProperties)) {
                 continue;
             }
             if (bean.getGav() != null && !bean.getGav().isBlank()) {
-                dependencies.add(toJBangDependency(bean.getGav()));
+                dependencies.add(toJBangDependency(bean.getGav(), runtime));
             }
             if (bean.getRuntimeDependencies() != null) {
                 List<String> beanDependencies = bean.getRuntimeDependencies().get(variantName);
                 if (beanDependencies != null) {
                     beanDependencies.stream()
-                            .map(CatalogDrivenExportCustomizer::toJBangDependency)
+                            .map(gav -> toJBangDependency(gav, runtime))
                             .forEach(dependencies::add);
                 }
             }
@@ -235,14 +237,21 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
      * Converts a catalog GAV to the dependency form Camel JBang expects.
      * <p>
      * Catalog GAVs are stored as "groupId:artifactId[:version]", and Camel JBang expects them with the "mvn:"
-     * prefix, except for the Camel Quarkus extensions that {@link #toCamelComponent(String)} recognises.
+     * prefix. For the Quarkus runtime only, the Camel Quarkus extensions that {@link #toCamelComponent(String)}
+     * recognises use the "camel:" form instead; the other runtimes keep the declared coordinates.
      */
-    static String toJBangDependency(String gav) {
+    static String toJBangDependency(String gav, RuntimeType runtime) {
         if (gav == null) {
             return null;
         }
         String rawGav = gav.startsWith(MVN_PREFIX) ? gav.substring(MVN_PREFIX.length()) : gav;
-        return toCamelComponent(rawGav).orElse(MVN_PREFIX + rawGav);
+        if (runtime == RuntimeType.QUARKUS) {
+            Optional<String> component = toCamelComponent(rawGav);
+            if (component.isPresent()) {
+                return component.get();
+            }
+        }
+        return MVN_PREFIX + rawGav;
     }
 
     /**
@@ -251,13 +260,18 @@ public class CatalogDrivenExportCustomizer implements ExportCustomizer {
      * <p>
      * Camel JBang declares the components a route uses in that form and maps them to the Camel Quarkus
      * extensions on export, so the same extension would otherwise be declared twice in the generated pom.xml.
+     * Deployment and support artifacts have no Camel component counterpart, so they keep their Maven
+     * coordinates, as do versioned GAVs.
      */
     private static Optional<String> toCamelComponent(String rawGav) {
         if (!rawGav.startsWith(CAMEL_QUARKUS_EXTENSION_PREFIX)) {
             return Optional.empty();
         }
         String component = rawGav.substring(CAMEL_QUARKUS_EXTENSION_PREFIX.length());
-        if (component.isEmpty() || component.indexOf(':') >= 0) {
+        if (component.isEmpty()
+                || component.indexOf(':') >= 0
+                || component.startsWith(CAMEL_QUARKUS_SUPPORT_PREFIX)
+                || component.endsWith(CAMEL_QUARKUS_DEPLOYMENT_SUFFIX)) {
             return Optional.empty();
         }
         return Optional.of("camel:" + component);

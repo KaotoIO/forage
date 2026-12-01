@@ -488,6 +488,8 @@ public class ForageMyModuleManagedBeanFactories implements RuntimeManagedBeanFac
 ```
 
 Register it in the runtime module's `META-INF/services/io.kaoto.forage.core.common.RuntimeManagedBeanFactories`.
+The declaration only applies to a Camel Quarkus CamelContext. On plain Camel, for example while `camel export`
+runs the routes with the Quarkus runtime modules on the classpath, the plain factory still creates the beans.
 
 On Spring Boot no such declaration is needed when the starter registers Spring beans: the plain factory looks the bean
 up in the Camel registry, which sees the Spring context, and skips it.

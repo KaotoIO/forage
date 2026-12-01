@@ -32,7 +32,9 @@ public class ForageContextServicePlugin implements ContextServicePlugin {
         installPlaceholderFunctionResolver(camelContext);
 
         ClassLoader classLoader = camelContext.getApplicationContextClassLoader();
-        Set<String> runtimeManaged = runtimeManagedFactories(classLoader);
+        // Only a running Quarkus application registers these beans. camel export validates the routes on plain
+        // Camel with the Quarkus runtime modules on the classpath, so the plain factories must create them there.
+        Set<String> runtimeManaged = isQuarkus(camelContext) ? runtimeManagedFactories(classLoader) : Set.of();
 
         List<UnresolvedPlaceholderException> unresolved = new ArrayList<>();
         ServiceLoader.load(BeanFactory.class, classLoader).stream().forEach(provider -> {

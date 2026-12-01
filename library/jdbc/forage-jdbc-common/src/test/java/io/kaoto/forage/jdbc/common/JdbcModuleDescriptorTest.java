@@ -7,6 +7,8 @@ import io.kaoto.forage.core.util.config.MissingConfigException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -44,6 +46,59 @@ class JdbcModuleDescriptorTest {
 
         assertThat(props.get("quarkus.datasource.\"dataSource\".jdbc.min-size")).isEqualTo("2");
         assertThat(props.get("quarkus.datasource.\"dataSource\".jdbc.max-size")).isEqualTo("20");
+    }
+
+    @Test
+    void transactionalDataSourceUsesXa() {
+        System.setProperty("forage.jdbc.transaction.enabled", "true");
+        try {
+            Map<String, String> props =
+                    new JdbcModuleDescriptor().translateProperties(null, new DataSourceFactoryConfig());
+
+            // As on plain Camel and Spring Boot: the database takes part in a two-phase commit
+            assertThat(props).containsEntry("quarkus.datasource.\"dataSource\".jdbc.transactions", "xa");
+        } finally {
+            System.clearProperty("forage.jdbc.transaction.enabled");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mysql", "MSSQL", "pg", " pgsql "})
+    void transactionalDataSourceUsesXaForEveryKindTheXaDataSourceSupports(String dbKind) {
+        // Database kinds are matched as Quarkus normalizes them: case, spaces and PostgreSQL aliases
+        System.setProperty("forage.jdbc.db.kind", dbKind);
+        System.setProperty("forage.jdbc.transaction.enabled", "true");
+        try {
+            Map<String, String> props =
+                    new JdbcModuleDescriptor().translateProperties(null, new DataSourceFactoryConfig());
+
+            assertThat(props).containsEntry("quarkus.datasource.\"dataSource\".jdbc.transactions", "xa");
+        } finally {
+            System.clearProperty("forage.jdbc.transaction.enabled");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mariadb", "h2", "db2", "oracle"})
+    void transactionalDataSourceWithoutQuarkusXaSupportKeepsTheQuarkusTransactionMode(String dbKind) {
+        // XA would drop the MariaDB and H2 driver properties; DB2 and Oracle need their providers' XA handling
+        System.setProperty("forage.jdbc.db.kind", dbKind);
+        System.setProperty("forage.jdbc.transaction.enabled", "true");
+        try {
+            Map<String, String> props =
+                    new JdbcModuleDescriptor().translateProperties(null, new DataSourceFactoryConfig());
+
+            assertThat(props.keySet()).noneMatch(key -> key.endsWith(".jdbc.transactions"));
+        } finally {
+            System.clearProperty("forage.jdbc.transaction.enabled");
+        }
+    }
+
+    @Test
+    void nonTransactionalDataSourceKeepsTheQuarkusTransactionMode() {
+        Map<String, String> props = new JdbcModuleDescriptor().translateProperties(null, new DataSourceFactoryConfig());
+
+        assertThat(props.keySet()).noneMatch(key -> key.endsWith(".jdbc.transactions"));
     }
 
     @Test
@@ -105,7 +160,8 @@ class JdbcModuleDescriptorTest {
                     .containsEntry("quarkus.transaction-manager.object-store.drop-table", "false")
                     .containsEntry("quarkus.transaction-manager.object-store.table-prefix", "forage_")
                     // quarkus-narayana-jta rejects a store datasource with transaction integration
-                    .containsEntry("quarkus.datasource.\"txlog\".jdbc.transactions", "disabled");
+                    .containsEntry("quarkus.datasource.\"txlog\".jdbc.transactions", "disabled")
+                    .containsEntry("quarkus.datasource.\"dataSource\".jdbc.transactions", "xa");
         } finally {
             objectStore.keySet().forEach(System::clearProperty);
         }
@@ -157,7 +213,10 @@ class JdbcModuleDescriptorTest {
                     new JdbcModuleDescriptor().translateProperties(null, new DataSourceFactoryConfig());
 
             assertThat(props).containsEntry("quarkus.transaction-manager.object-store.type", "file-system");
-            assertThat(props.keySet()).noneMatch(key -> key.endsWith(".jdbc.transactions"));
+            // Only the transactional datasource itself gets a transaction mode
+            assertThat(props.keySet())
+                    .filteredOn(key -> key.endsWith(".jdbc.transactions"))
+                    .containsExactly("quarkus.datasource.\"dataSource\".jdbc.transactions");
         } finally {
             System.clearProperty("forage.jdbc.transaction.enabled");
         }

@@ -3,9 +3,13 @@ package io.kaoto.forage.jdbc.common;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import io.agroal.api.AgroalDataSource;
 import io.kaoto.forage.core.common.AuxiliaryBeanDescriptor;
 import io.kaoto.forage.core.common.ForageModuleDescriptor;
@@ -25,6 +29,15 @@ import io.kaoto.forage.jdbc.common.idempotent.ForageJdbcMessageIdRepository;
  * @since 1.1
  */
 public class JdbcModuleDescriptor implements ForageModuleDescriptor<DataSourceFactoryConfig, DataSourceProvider> {
+
+    private static final Logger LOG = LoggerFactory.getLogger(JdbcModuleDescriptor.class);
+
+    /**
+     * Quarkus database kinds whose XA datasource takes the JDBC URL and the driver properties as they are configured
+     * without XA. The MariaDB and H2 XA datasources have almost no setters, so XA would drop their driver properties
+     * (for example MariaDB's {@code sslMode}); DB2 and Oracle need the special handling of their Forage providers.
+     */
+    private static final Set<String> QUARKUS_XA_DB_KINDS = Set.of("postgresql", "mysql", "mssql");
 
     @Override
     public String modulePrefix() {
@@ -88,6 +101,7 @@ public class JdbcModuleDescriptor implements ForageModuleDescriptor<DataSourceFa
         }
 
         if (config.transactionEnabled()) {
+            putQuarkusTransactionMode(props, quarkusPrefix, effectivePrefix, config.dbKind());
             props.put(quarkusPrefix + "jdbc.transaction-isolation-level", "READ_COMMITTED");
             props.put(
                     "quarkus.transaction-manager.default-transaction-timeout",
@@ -123,6 +137,31 @@ public class JdbcModuleDescriptor implements ForageModuleDescriptor<DataSourceFa
         }
 
         return props;
+    }
+
+    /**
+     * Uses XA, as on plain Camel and Spring Boot: by default Quarkus enlists a non-XA connection, and the database
+     * takes part in the JTA transaction without a two-phase commit. Only for {@link #QUARKUS_XA_DB_KINDS}.
+     */
+    private static void putQuarkusTransactionMode(
+            Map<String, String> props, String quarkusPrefix, String name, String dbKind) {
+        if (QUARKUS_XA_DB_KINDS.contains(quarkusDbKind(dbKind))) {
+            props.put(quarkusPrefix + "jdbc.transactions", "xa");
+        } else {
+            LOG.warn(
+                    "Datasource '{}' ({}) has transactions enabled, but Forage does not switch it to XA on Quarkus:"
+                            + " unless quarkus.datasource.\"{}\".jdbc.transactions is set, it joins JTA transactions"
+                            + " without a two-phase commit",
+                    name,
+                    dbKind,
+                    name);
+        }
+    }
+
+    /** Normalizes a database kind the way Quarkus does ({@code DatabaseKind.normalize}). */
+    private static String quarkusDbKind(String dbKind) {
+        String kind = dbKind.toLowerCase(Locale.ROOT).trim();
+        return "pg".equals(kind) || "pgsql".equals(kind) ? "postgresql" : kind;
     }
 
     /**

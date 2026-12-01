@@ -4,11 +4,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.apache.camel.component.langchain4j.agent.api.Agent;
 import org.apache.camel.quarkus.core.deployment.spi.CamelContextBuildItem;
 import org.apache.camel.quarkus.core.deployment.spi.CamelRuntimeBeanBuildItem;
 import org.jboss.logging.Logger;
+import io.kaoto.forage.agent.AgentBeanFactory;
 import io.kaoto.forage.agent.AgentConfig;
 import io.kaoto.forage.agent.AgentModuleDescriptor;
 import io.kaoto.forage.core.annotations.FactoryType;
@@ -23,6 +25,7 @@ import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
+import io.quarkus.deployment.builditem.SystemPropertyBuildItem;
 import io.quarkus.runtime.RuntimeValue;
 
 @ForageFactory(
@@ -62,6 +65,21 @@ public class ForageAgentProcessor {
                 agents.produce(new ForageAgentBuildItem(entry.getKey(), entry.getValue()));
             }
         }
+    }
+
+    /**
+     * Tells the plain {@link AgentBeanFactory}, which Camel Quarkus also runs while it builds the CamelContext, to leave
+     * these agents to {@link #registerAgents}: otherwise every agent, with its chat model, memory and RAG pipeline, is
+     * created twice. Quarkus sets the property before static initialization. It is always set, so that a dev-mode
+     * restart without agents clears the previous value.
+     */
+    @BuildStep
+    SystemPropertyBuildItem runtimeManagedAgents(List<ForageAgentBuildItem> agents) {
+        Set<String> names = new TreeSet<>();
+        for (ForageAgentBuildItem agent : agents) {
+            names.add(agent.getName());
+        }
+        return new SystemPropertyBuildItem(AgentBeanFactory.RUNTIME_MANAGED_AGENTS_PROPERTY, String.join(",", names));
     }
 
     @BuildStep

@@ -1,6 +1,8 @@
 package io.kaoto.forage.agent;
 
+import java.util.Arrays;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.camel.CamelContext;
 import org.apache.camel.component.langchain4j.agent.api.Agent;
 import org.slf4j.Logger;
@@ -45,17 +47,33 @@ import io.kaoto.forage.core.util.config.ConfigStore;
 public class AgentBeanFactory implements BeanFactory {
     private static final Logger LOG = LoggerFactory.getLogger(AgentBeanFactory.class);
 
+    /**
+     * System property listing, comma-separated, the agents that the runtime creates itself. The Forage Quarkus
+     * extension sets it, before Camel Quarkus builds the CamelContext, to the agents it found at build time and
+     * creates at runtime initialization with the full runtime configuration. On a Camel Quarkus CamelContext this
+     * factory leaves those agents to the runtime and still creates the others, for example agents configured only
+     * when the application starts.
+     */
+    public static final String RUNTIME_MANAGED_AGENTS_PROPERTY = "io.kaoto.forage.agent.runtime-managed";
+
+    private static final String QUARKUS_PACKAGE = "org.apache.camel.quarkus.";
+
     private CamelContext camelContext;
 
     @Override
     public void cleanup() {
         ClassLoader cl = camelContext.getApplicationContextClassLoader();
         Set<String> prefixes = AgentCreator.detectPrefixes(cl);
+        Set<String> runtimeManaged = runtimeManagedAgents();
 
         for (String agentName : prefixes) {
-            camelContext.getRegistry().unbind(agentName);
+            if (!runtimeManaged.contains(agentName)) {
+                camelContext.getRegistry().unbind(agentName);
+            }
         }
-        camelContext.getRegistry().unbind(AgentCreator.DEFAULT_AGENT);
+        if (!runtimeManaged.contains(AgentCreator.DEFAULT_AGENT)) {
+            camelContext.getRegistry().unbind(AgentCreator.DEFAULT_AGENT);
+        }
     }
 
     @Override
@@ -75,8 +93,11 @@ public class AgentBeanFactory implements BeanFactory {
     }
 
     private void configureMultiAgent(Set<String> prefixes, ClassLoader cl) {
+        Set<String> runtimeManaged = runtimeManagedAgents();
         for (String agentName : prefixes) {
-            if (camelContext.getRegistry().lookupByNameAndType(agentName, Agent.class) == null) {
+            if (runtimeManaged.contains(agentName)) {
+                LOG.debug("Skipping agent '{}': the runtime creates it", agentName);
+            } else if (camelContext.getRegistry().lookupByNameAndType(agentName, Agent.class) == null) {
                 AgentConfig agentConfig = new AgentConfig(agentName);
                 Agent agent = AgentCreator.createAgent(agentConfig, agentName, cl);
                 if (agent == null) {
@@ -91,7 +112,9 @@ public class AgentBeanFactory implements BeanFactory {
     }
 
     private void configureDefaultAgent(ClassLoader cl) {
-        if (camelContext.getRegistry().lookupByNameAndType(AgentCreator.DEFAULT_AGENT, Agent.class) == null) {
+        if (runtimeManagedAgents().contains(AgentCreator.DEFAULT_AGENT)) {
+            LOG.debug("Skipping agent '{}': the runtime creates it", AgentCreator.DEFAULT_AGENT);
+        } else if (camelContext.getRegistry().lookupByNameAndType(AgentCreator.DEFAULT_AGENT, Agent.class) == null) {
             AgentConfig agentConfig = new AgentConfig();
             Agent agent = AgentCreator.createAgent(agentConfig, AgentCreator.DEFAULT_AGENT, cl);
             if (agent == null) {
@@ -101,6 +124,27 @@ public class AgentBeanFactory implements BeanFactory {
             camelContext.getRegistry().bind(AgentCreator.DEFAULT_AGENT, agent);
             LOG.info("Registered default Agent bean with name: {}", AgentCreator.DEFAULT_AGENT);
         }
+    }
+
+    private Set<String> runtimeManagedAgents() {
+        if (!isQuarkus(camelContext)) {
+            // The property is JVM-wide: only the Quarkus application that set it creates these agents
+            return Set.of();
+        }
+        String names = System.getProperty(RUNTIME_MANAGED_AGENTS_PROPERTY, "");
+        return Arrays.stream(names.split(","))
+                .map(String::trim)
+                .filter(name -> !name.isEmpty())
+                .collect(Collectors.toSet());
+    }
+
+    private static boolean isQuarkus(CamelContext camelContext) {
+        for (Class<?> type = camelContext.getClass(); type != null; type = type.getSuperclass()) {
+            if (type.getName().startsWith(QUARKUS_PACKAGE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

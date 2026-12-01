@@ -88,11 +88,11 @@ The WSDL defines the service contract (`hello.wsdl`), and Forage creates the CXF
                       <name>Forage</name>
                     </sayHello>
             - setHeader:
-                name: operationName
+                name: CamelCxfOperationName
                 constant:
                   expression: sayHello
             - setHeader:
-                name: operationNamespace
+                name: CamelCxfOperationNamespace
                 constant:
                   expression: "http://example.com/hello"
             - to:
@@ -122,8 +122,8 @@ The WSDL defines the service contract (`hello.wsdl`), and Forage creates the CXF
                 .setBody(constant(
                     "<sayHello xmlns=\"http://example.com/hello\">"
                     + "<name>Forage</name></sayHello>"))
-                .setHeader("operationName", constant("sayHello"))
-                .setHeader("operationNamespace",
+                .setHeader("CamelCxfOperationName", constant("sayHello"))
+                .setHeader("CamelCxfOperationNamespace",
                     constant("http://example.com/hello"))
                 .to("cxf:bean:helloClient")
                 .log("Test caller received response: ${body}");

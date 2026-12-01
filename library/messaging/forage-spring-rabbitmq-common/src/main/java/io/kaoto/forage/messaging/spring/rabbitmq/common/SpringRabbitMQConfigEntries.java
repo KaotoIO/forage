@@ -129,9 +129,10 @@ public final class SpringRabbitMQConfigEntries extends ConfigEntries {
     public static final ConfigModule AUTOMATIC_RECOVERY_ENABLED = ConfigModule.of(
             SpringRabbitMQConfig.class,
             "forage.rabbitmq.automatic.recovery.enabled",
-            "Enable automatic connection recovery after failure",
+            "Enable the RabbitMQ client's automatic connection recovery. Spring AMQP recovers connections "
+                    + "itself, so it turns this back off and logs a warning when set to true",
             "Automatic Recovery",
-            "true",
+            "false",
             "boolean",
             false,
             ConfigTag.ADVANCED);

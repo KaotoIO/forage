@@ -12,6 +12,11 @@ import java.util.Set;
  * from being created twice. On Quarkus this also keeps them out of the native image build: Camel Quarkus
  * starts context service plugins during static initialization, which runs at image build time.
  *
+ * <p>The declaration only applies to a Camel Quarkus {@link org.apache.camel.CamelContext}. On any other
+ * CamelContext the listed factories are configured as usual: {@code camel export} first runs the routes on
+ * plain Camel with the target runtime's modules on the classpath, and no Quarkus extension registers the beans
+ * there.
+ *
  * @since 1.6.3
  */
 public interface RuntimeManagedBeanFactories {

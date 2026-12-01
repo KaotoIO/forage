@@ -12,11 +12,11 @@
               expression: >
                 <sayHello xmlns="http://example.com/hello"><name>Forage</name></sayHello>
         - setHeader:
-            name: operationName
+            name: CamelCxfOperationName
             constant:
               expression: sayHello
         - setHeader:
-            name: operationNamespace
+            name: CamelCxfOperationNamespace
             constant:
               expression: "http://example.com/hello"
         - to:

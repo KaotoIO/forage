@@ -11,7 +11,7 @@
     <description>A plugin extension for Apache Camel that provides opinionated bean factories</description>
 
     <properties>
-        <camel.version>4.18.5</camel.version>
+        <camel.version>4.18.6</camel.version>
         <langchain4j.version>1.11.0</langchain4j.version>
         <langchain4j-beta.version>1.11.0-beta19</langchain4j-beta.version>
         <langchain4j-community.version>1.11.0-beta19</langchain4j-community.version>
@@ -21,9 +21,9 @@
         <aws-sdk.version>2.44.4</aws-sdk.version>
         <azure.identity.version>1.18.2</azure.identity.version>
         <azure.messaging.eventhubs.version>5.21.4</azure.messaging.eventhubs.version>
-        <camel-quarkus.version>3.33.3</camel-quarkus.version>
+        <camel-quarkus.version>3.33.4</camel-quarkus.version>
         <cxf.version>4.1.5</cxf.version>
-        <quarkiverse-cxf.version>3.33.12</quarkiverse-cxf.version>
+        <quarkiverse-cxf.version>3.33.15</quarkiverse-cxf.version>
         <wiremock.version>3.13.2</wiremock.version>
         <commons-io.version>2.21.0</commons-io.version>
         <citrus.version>4.10.1</citrus.version>
@@ -73,7 +73,7 @@
         <spring.version>6.2.19</spring.version>
         <maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
         <testcontainers.version>2.0.5</testcontainers.version>
-        <vertx.version>4.5.26</vertx.version>
+        <vertx.version>4.5.35</vertx.version>
 
         <!-- Test container image properties -->
         <postgres.container.image>mirror.gcr.io/postgres:17.5-alpine</postgres.container.image>

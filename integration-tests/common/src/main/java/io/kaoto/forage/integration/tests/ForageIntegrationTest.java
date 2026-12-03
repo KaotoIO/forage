@@ -74,8 +74,9 @@ public interface ForageIntegrationTest extends TestActionSupport {
         runner.run((TestAction) context -> {
             Object pidValue = context.getVariables().get(integrationName + ":pid");
             if (pidValue != null) {
-                long pid = Long.parseLong(pidValue.toString());
-                afterAll.accept(() -> IntegrationTestSetupExtension.destroyProcess(integrationName, pid));
+                ProcessHandle.of(Long.parseLong(pidValue.toString()))
+                        .ifPresent(handle -> afterAll.accept(
+                                () -> IntegrationTestSetupExtension.destroyProcessTree(integrationName, handle)));
             }
         });
     }

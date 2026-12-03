@@ -1,7 +1,7 @@
 package io.kaoto.forage.plugin;
 
-import org.apache.camel.dsl.jbang.core.common.Printer;
-import picocli.CommandLine;
+import org.aesh.command.option.Option;
+import org.apache.camel.dsl.jbang.run.common.Printer;
 
 /**
  * PicoCli mixin for property validation options.
@@ -13,17 +13,11 @@ import picocli.CommandLine;
  */
 public class PropertyValidationMixin {
 
-    @CommandLine.Option(
-            names = {"--strict"},
-            description = "Fail on property validation warnings",
-            defaultValue = "false")
-    private boolean strict;
+    @Option(name = "strict", hasValue = false, description = "Fail on property validation warnings")
+    boolean strict;
 
-    @CommandLine.Option(
-            names = {"--skip-validation"},
-            description = "Skip property validation",
-            defaultValue = "false")
-    private boolean skipValidation;
+    @Option(name = "skip-validation", hasValue = false, description = "Skip property validation")
+    boolean skipValidation;
 
     /**
      * Validates Forage properties and prints warnings.

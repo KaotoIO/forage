@@ -8,10 +8,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.camel.dsl.jbang.core.commands.CamelJBangMain;
 import org.apache.camel.dsl.jbang.core.common.CamelJBangPlugin;
+import org.apache.camel.dsl.jbang.core.common.CommandTree;
 import org.apache.camel.dsl.jbang.core.common.Plugin;
-import org.apache.camel.dsl.jbang.core.common.PluginExporter;
-import org.apache.camel.dsl.jbang.core.common.PluginRunCustomizer;
-import org.apache.camel.dsl.jbang.core.common.Printer;
+import org.apache.camel.dsl.jbang.run.common.PluginExporter;
+import org.apache.camel.dsl.jbang.run.common.PluginRunCustomizer;
+import org.apache.camel.dsl.jbang.run.common.Printer;
 import org.apache.camel.main.KameletMain;
 import org.apache.camel.util.FileUtil;
 import org.slf4j.Logger;
@@ -21,7 +22,6 @@ import io.kaoto.forage.core.common.RuntimeType;
 import io.kaoto.forage.plugin.config.ConfigCommand;
 import io.kaoto.forage.plugin.config.ConfigReadCommand;
 import io.kaoto.forage.plugin.config.ConfigWriteCommand;
-import picocli.CommandLine;
 
 @CamelJBangPlugin(name = "camel-jbang-plugin-forage", firstVersion = "4.16.0")
 public class ForagePlugin implements Plugin {
@@ -29,19 +29,22 @@ public class ForagePlugin implements Plugin {
     private static final Logger LOG = LoggerFactory.getLogger(ForagePlugin.class);
 
     @Override
-    public void customize(CommandLine commandLine, CamelJBangMain main) {
+    public void customize(CommandTree commandLine, CamelJBangMain main) {
         // customize() runs for `camel forage ...`; `camel run` and `camel export` only use the customizer/exporter
         CamelCompatibility.warnIfIncompatible();
+        // before the commands are added: the CLI checks that ForageRun has metadata of its own
+        ForageRunMetadata.register();
         commandLine.addSubcommand(
                 "forage",
-                new CommandLine(new ForageCommand(main))
+                new CommandTree(main.command(new ForageCommand()))
                         .addSubcommand(
                                 "config",
-                                new CommandLine(new ConfigCommand(main))
-                                        .addSubcommand("read", new CommandLine(new ConfigReadCommand(main)))
-                                        .addSubcommand("write", new CommandLine(new ConfigWriteCommand(main))))
-                        .addSubcommand("run", new CommandLine(new ForageRun(main)))
-                        .addSubcommand("export", new ForageExport(main)));
+                                new CommandTree(main.command(new ConfigCommand()))
+                                        .addSubcommand("read", new CommandTree(main.command(new ConfigReadCommand())))
+                                        .addSubcommand(
+                                                "write", new CommandTree(main.command(new ConfigWriteCommand()))))
+                        .addSubcommand("run", new CommandTree(main.command(new ForageRun())))
+                        .addSubcommand("export", new CommandTree(main.command(new ForageExport()))));
     }
 
     @Override
@@ -56,7 +59,7 @@ public class ForagePlugin implements Plugin {
     public Optional<PluginExporter> getExporter() {
         return Optional.of(new PluginExporter() {
             @Override
-            public Set<String> getDependencies(org.apache.camel.dsl.jbang.core.common.RuntimeType runtimeType) {
+            public Set<String> getDependencies(org.apache.camel.dsl.jbang.run.common.RuntimeType runtimeType) {
                 CamelCompatibility.warnIfIncompatible();
                 // gather dependencies across all (enabled) export customizers for the specific runtime
                 return ExportHelper.getAllCustomizers()
@@ -102,7 +105,7 @@ public class ForagePlugin implements Plugin {
      *
      * <p>{@link PluginRunCustomizer#beforeRun} returns {@code void} and Camel JBang's {@code Run}
      * invokes it outside any try/catch, so in strict mode the only way to abort the run is to
-     * throw. The exception propagates to picocli's execution exception handler, which prints it
+     * throw. The exception propagates to the CLI's execution exception handler, which prints it
      * and exits with a non-zero code.
      */
     private static void validateProperties() {

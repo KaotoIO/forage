@@ -1,8 +1,9 @@
 package io.kaoto.forage.plugin;
 
+import org.aesh.command.CommandDefinition;
+import org.aesh.command.option.Mixin;
 import org.apache.camel.dsl.jbang.core.commands.CamelJBangMain;
 import org.apache.camel.dsl.jbang.core.commands.Export;
-import picocli.CommandLine;
 
 /**
  * Forage export command with property validation.
@@ -12,13 +13,19 @@ import picocli.CommandLine;
  *
  * @since 1.1
  */
+@CommandDefinition(
+        name = "export",
+        description = "Export to other runtimes (Camel Main, Spring Boot, or Quarkus)",
+        generateHelp = true)
 public class ForageExport extends Export {
 
-    @CommandLine.Mixin
-    private PropertyValidationMixin validation;
+    @Mixin
+    PropertyValidationMixin validation;
+
+    public ForageExport() {}
 
     public ForageExport(CamelJBangMain main) {
-        super(main);
+        setCamelMain(main);
     }
 
     @Override

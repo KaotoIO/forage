@@ -173,14 +173,16 @@ public class ForagePlugin implements Plugin {
      * {@code 'app/*'}, itself (CAMEL-26930), but only once the command runs or exports: after camel forage run and
      * camel forage export resolve the configuration directory from the files.
      */
+    /**
+     * @return the files with their wildcards expanded, or null when a wildcard matches nothing
+     */
     private static List<String> expandWildcards(List<String> files) {
         List<String> expanded = new ArrayList<>(files);
         try {
             org.apache.camel.dsl.jbang.run.common.ExportHelper.expandWildcards(expanded);
             return expanded;
         } catch (IOException e) {
-            // a wildcard that matches nothing: the command reports it
-            return files;
+            return null;
         }
     }
 
@@ -207,6 +209,10 @@ public class ForagePlugin implements Plugin {
             return;
         }
         files = expandWildcards(files);
+        if (files == null) {
+            // a wildcard that matches nothing: the command reports it (a path with a wildcard is invalid on Windows)
+            return;
+        }
 
         Path configDir = null;
 

@@ -21,6 +21,10 @@ public class ForageCxfEndpoint extends CxfEndpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(ForageCxfEndpoint.class);
     private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1", "0.0.0.0");
+    // the transport of camel-cxf-platform-http, which serves the cxf consumers of camel run on the platform-http server
+    static final String PLATFORM_HTTP_TRANSPORT = "camelCxfPlatformHttpTransport";
+    static final String PLATFORM_HTTP_PATH_PROPERTY = "camel.cxf.path";
+    static final String PLATFORM_HTTP_DEFAULT_PATH = "/services";
     private String sslContextParametersBeanName;
     private final AtomicBoolean sslConfigured = new AtomicBoolean(false);
     private String cxfServletPath;
@@ -41,8 +45,33 @@ public class ForageCxfEndpoint extends CxfEndpoint {
 
     @Override
     public Consumer createConsumer(Processor processor) throws Exception {
-        adaptAddressForServletContainer();
+        adaptAddressForServer();
         return super.createConsumer(processor);
+    }
+
+    /**
+     * Turns an absolute local address of a consumer into a path, when the consumer is served on the server of the
+     * runtime: the servlet of Spring Boot and Quarkus, or the platform-http server of {@code camel run}.
+     */
+    void adaptAddressForServer() {
+        if (cxfServletPath == null && servedOnPlatformHttp()) {
+            setServletContainerCxfPath(
+                    getCamelContext()
+                            .getPropertiesComponent()
+                            .resolveProperty(PLATFORM_HTTP_PATH_PROPERTY)
+                            .orElse(PLATFORM_HTTP_DEFAULT_PATH),
+                    RuntimeType.MAIN);
+        }
+        adaptAddressForServletContainer();
+    }
+
+    /**
+     * Whether the consumers are served on the platform-http server, under {@code camel.cxf.path}: since Camel 4.24,
+     * {@code camel run} binds the transport of camel-cxf-platform-http, which takes only a path as the address.
+     */
+    private boolean servedOnPlatformHttp() {
+        return getCamelContext() != null
+                && getCamelContext().getRegistry().lookupByName(PLATFORM_HTTP_TRANSPORT) != null;
     }
 
     private void adaptAddressForServletContainer() {

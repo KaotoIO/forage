@@ -139,6 +139,15 @@ public class JmsModuleDescriptor implements ForageModuleDescriptor<ConnectionFac
     }
 
     /**
+     * Forage keys (after {@code forage.jms.}) the Artemis connection factory needs, though optional for other kinds:
+     * unset, the export keeps the module on {@code forage.*} (an empty {@code quarkus.artemis.url} would start Dev
+     * Services or fail without naming the key). Read by the catalog build.
+     */
+    public List<String> quarkusRequiredProperties() {
+        return List.of("broker.url");
+    }
+
+    /**
      * The Forage key (after {@code forage.jms.}) selecting the bean, the kinds the export translates with the Quarkus
      * keys each adds, and whether only the default configuration is translated.
      */

@@ -12,7 +12,7 @@ Each phase creates a self-contained project in a temp directory, runs it as a ba
 
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
-| `java` | 17+ | `java -version` |
+| `java` | 21+ | `java -version` |
 | `camel` (JBang) | 4.16+ | `camel version` |
 | `docker` or `podman` | any | `docker --version` or `podman --version` |
 
@@ -56,14 +56,14 @@ else
 fi
 ```
 
-### Test 0.2: Verify Java version is 17+
+### Test 0.2: Verify Java version is 21+
 
 ```bash
 JAVA_VERSION=$(java -version 2>&1 | head -1 | sed 's/.*"\([0-9]*\).*/\1/')
-if [ "${JAVA_VERSION}" -ge 17 ]; then
-  echo "PASS: Java version ${JAVA_VERSION} >= 17"
+if [ "${JAVA_VERSION}" -ge 21 ]; then
+  echo "PASS: Java version ${JAVA_VERSION} >= 21"
 else
-  echo "FAIL: Java version ${JAVA_VERSION} < 17"
+  echo "FAIL: Java version ${JAVA_VERSION} < 21"
   exit 1
 fi
 ```
@@ -634,7 +634,7 @@ echo "PASS: temp directories cleaned up"
 | Phase | Test ID | Test Name | Priority |
 |-------|---------|-----------|----------|
 | 0 | 0.1 | Verify required tools | Critical |
-| 0 | 0.2 | Verify Java version >= 17 | Critical |
+| 0 | 0.2 | Verify Java version >= 21 | Critical |
 | 1 | 1.1 | Create H2 project files | Critical |
 | 1 | 1.2 | Run H2 route and verify output | Critical |
 | 2 | 2.1 | Start PostgreSQL container | Critical |

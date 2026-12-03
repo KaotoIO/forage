@@ -21,7 +21,7 @@ Every step is fully automatable.
 
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
-| `java` | 17+ | `java -version` |
+| `java` | 21+ | `java -version` |
 | `camel` (JBang) | 4.16+ | `camel version` |
 | `jq` | 1.6+ | `jq --version` |
 

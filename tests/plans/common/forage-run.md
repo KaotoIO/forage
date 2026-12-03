@@ -4,7 +4,7 @@
 
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
-| `java` | 17+ | `java -version` |
+| `java` | 21+ | `java -version` |
 | `jbang` | 0.114+ | `jbang version` |
 | `camel` (JBang) | 4.16+ | `camel version` |
 | `mvn` | 3.9+ (for local builds) | `mvn -version` |

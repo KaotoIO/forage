@@ -100,7 +100,7 @@ public class ForageCxfEndpoint extends CxfEndpoint {
         if (!servletPath.startsWith("/")) {
             servletPath = "/" + servletPath;
         }
-        if (servletPath.endsWith("/")) {
+        while (servletPath.endsWith("/")) {
             servletPath = servletPath.substring(0, servletPath.length() - 1);
         }
 
@@ -112,7 +112,7 @@ public class ForageCxfEndpoint extends CxfEndpoint {
                 relativePath = "/";
             }
         } else {
-            relativePath = path != null ? path : "/";
+            relativePath = path != null && !path.isEmpty() ? path : "/";
         }
 
         LOG.warn(

@@ -15,6 +15,9 @@ class ForageCxfEndpointTest {
             assertThat(adaptedAddress(context, "http://localhost:8080/services/hello"))
                     .isEqualTo("/hello");
             assertThat(adaptedAddress(context, "http://0.0.0.0:9000/hello")).isEqualTo("/hello");
+            assertThat(adaptedAddress(context, "http://localhost:8080")).isEqualTo("/");
+            assertThat(adaptedAddress(context, "http://localhost:8080/services"))
+                    .isEqualTo("/");
             assertThat(adaptedAddress(context, "/hello")).isEqualTo("/hello");
             // a remote host is not served here: the transport reports it
             assertThat(adaptedAddress(context, "http://example.com/services/hello"))
@@ -27,7 +30,7 @@ class ForageCxfEndpointTest {
         try (DefaultCamelContext context = new DefaultCamelContext()) {
             context.getRegistry().bind(ForageCxfEndpoint.PLATFORM_HTTP_TRANSPORT, new Object());
             context.getPropertiesComponent()
-                    .addInitialProperty(ForageCxfEndpoint.PLATFORM_HTTP_PATH_PROPERTY, "/soap/");
+                    .addInitialProperty(ForageCxfEndpoint.PLATFORM_HTTP_PATH_PROPERTY, "/soap//");
 
             assertThat(adaptedAddress(context, "http://localhost:8080/soap/hello"))
                     .isEqualTo("/hello");

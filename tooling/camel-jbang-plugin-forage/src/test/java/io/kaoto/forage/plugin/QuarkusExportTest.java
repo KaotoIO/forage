@@ -93,7 +93,8 @@ class QuarkusExportTest {
                         ForagePlugin.EXPORT_PACKAGE,
                         SKIP,
                         "forage.home.dir",
-                        "forage.ds1.jdbc.username")
+                        "forage.ds1.jdbc.username",
+                        "forage.ds1.jdbc.transaction.enabled")
                 .forEach(System::clearProperty);
         ConfigStore.getInstance().reload();
     }
@@ -126,6 +127,12 @@ class QuarkusExportTest {
                         "${FORAGE_DS1_JDBC_POOL_ACQUISITION_TIMEOUT_SECONDS:${forage.ds1.jdbc.pool.acquisition.timeout.seconds:5}}S")
                 .doesNotContainKey("quarkus.config.locations")
                 .noneSatisfy((key, value) -> assertThat(key).contains("additional-jdbc-properties"));
+        // read by the Quarkus keys: a FORAGE_* / -Dforage.* override of them is read at runtime
+        assertThat(result.keys())
+                .contains("forage.ds1.jdbc.username", "forage.ds1.jdbc.pool.max.size")
+                .doesNotContain("forage.ds1.jdbc.transaction.enabled");
+        // db.kind is a Quarkus key: overridable at runtime, not fixed
+        assertThat(result.fixed()).isEmpty();
         assertThat(result.notes())
                 .singleElement()
                 .asString()
@@ -163,12 +170,16 @@ class QuarkusExportTest {
                 "forage.ds1.jdbc.pool.idle.validation.timeout.minutes=9 | has no Quarkus",
                 "forage.ds1.jdbc.db.kind=oracle | the kind of forage.ds1.jdbc.* has no Quarkus equivalent",
                 "@forage.jdbc.url=jdbc:postgresql://localhost/db | forage.jdbc.db.kind is not set",
+                "@forage.jdbc.db.kind=h2;forage.jdbc.url= | forage.jdbc.url is not set",
+                "@forage.ds1.jdbc.db.kind=h2;forage.ds1.jdbc.url=  | forage.ds1.jdbc.url is not set",
                 "@forage.jms.kind=artemis;forage.jms.broker.url=x;forage.jms.artemis.call.timeout=1 | has no Quarkus",
                 "@forage.jms.kind=artemis;forage.jms.broker.url=x;forage.jms.ssl.enabled=true | has no Quarkus",
                 "@forage.jms.kind=artemis;forage.jms.broker.url=x;forage.jms.transaction.enabled=true | has no Quarkus",
                 "@forage.mq1.jms.kind=artemis;forage.mq1.jms.broker.url=x | named configurations have no Quarkus",
                 "@forage.jms.kind=ibmmq;forage.jms.broker.url=localhost(1414) | the kind of forage.jms.* has no Quarkus",
-                "@forage.jms.kind=artemis;forage.jms.broker.url=${x} | cannot be written as a Quarkus expression"
+                "@forage.jms.kind=artemis;forage.jms.broker.url=${x} | cannot be written as a Quarkus expression",
+                "@forage.jms.kind=artemis;forage.jms.username=u | forage.jms.broker.url is not set",
+                "@forage.jms.kind=artemis;forage.jms.broker.url= | forage.jms.broker.url is not set"
             })
     void keepsModuleOnForage(String lines, String reason) throws IOException {
         assertStaysForage((lines.startsWith("@") ? lines.substring(1) : DS1 + lines).replace(";", "\n"), reason);
@@ -255,6 +266,15 @@ class QuarkusExportTest {
                         .getConfigValue("quarkus.datasource.\"ds1\".password")
                         .getValue())
                 .isEqualTo(password);
+    }
+
+    /** The JMS selector and handled key keep the exported value: another runtime value is not applied. */
+    @Test
+    void fixesTheJmsSelectorAndHandledKeys() throws IOException {
+        Files.writeString(resources.resolve(JMS_FILE), ARTEMIS + "forage.jms.pool.enabled=true\n");
+
+        assertThat(QuarkusExport.translate(resources, new Properties()).fixed())
+                .containsExactly(Map.entry("forage.jms.kind", "artemis"), Map.entry("forage.jms.pool.enabled", "true"));
     }
 
     /** A key of a bean file (forage-jms-artemis.properties) without Quarkus equivalent keeps the module forage.*. */
@@ -697,44 +717,32 @@ class QuarkusExportTest {
 
         assertThat(build.resolve("src/main/java/org/acme/" + QuarkusExport.WARNING_CLASS + ".java"))
                 .content()
-                .contains("package org.acme;", "List.of(\"" + JDBC_FILE + "\")");
+                .contains(
+                        "package org.acme;",
+                        "FILES = List.of(\"" + JDBC_FILE + "\")",
+                        "MODULES = List.of(\"jdbc\")",
+                        "\"forage.ds1.jdbc.url\"",
+                        "\"forage.ds1.jdbc.pool.max.size\"");
         assertThat(System.getProperty(ForagePlugin.EXPORT_PACKAGE)).isNull();
     }
 
-    /** The startup warning compiles, and warns once only when a module file is where Forage would read it. */
+    /**
+     * The startup warning compiles, warns once only when a module file is where Forage would read it, and once naming a
+     * runtime Forage key of a translated module the export did not write.
+     */
     @Test
-    void startupWarningNamesTheUnreadFile(
+    void startupWarningNamesTheUnreadFileAndKeys(
             @TempDir Path src, @TempDir Path classes, @TempDir Path configDir, @TempDir Path home) throws Exception {
-        QuarkusExport.writeWarning(src, "org.acme", new TreeSet<>(Set.of(JDBC_FILE, JMS_FILE)));
-        // the Quarkus API it uses
-        Map<String, String> stubs = Map.of(
-                "io/quarkus/runtime/StartupEvent.java",
-                "package io.quarkus.runtime; public class StartupEvent {}",
-                "jakarta/enterprise/context/ApplicationScoped.java",
-                "package jakarta.enterprise.context; public @interface ApplicationScoped {}",
-                "jakarta/enterprise/event/Observes.java",
-                "package jakarta.enterprise.event; public @interface Observes {}",
-                "org/jboss/logging/Logger.java",
-                """
-                package org.jboss.logging;
-                public class Logger {
-                    public static final java.util.List<String> WARNINGS = new java.util.ArrayList<>();
-                    public static Logger getLogger(Class<?> type) { return new Logger(); }
-                    public void warnf(String format, Object... params) { WARNINGS.add(String.format(format, params)); }
-                }
-                """);
-        for (var stub : stubs.entrySet()) {
-            Files.createDirectories(src.resolve(stub.getKey()).getParent());
-            Files.writeString(src.resolve(stub.getKey()), stub.getValue());
-        }
-        List<String> args = new ArrayList<>(List.of("-d", classes.toString(), "-cp", classes.toString()));
-        try (Stream<Path> files = Files.walk(src)) {
-            files.filter(f -> f.toString().endsWith(".java"))
-                    .map(Path::toString)
-                    .forEach(args::add);
-        }
-        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)))
-                .isZero();
+        compileWarning(
+                src,
+                classes,
+                new QuarkusExport.Result(
+                        Map.of(),
+                        Set.of("jdbc"),
+                        new TreeSet<>(Set.of(JDBC_FILE, JMS_FILE)),
+                        Set.of("forage.ds1.jdbc.username"),
+                        Map.of(),
+                        List.of()));
         System.setProperty("forage.config.dir", configDir.toString());
         System.setProperty("forage.home.dir", home.toString());
 
@@ -762,7 +770,127 @@ class QuarkusExportTest {
                             "config/application.properties",
                             "FORAGE_QUARKUS_TRANSLATION_SKIP=true")
                     .doesNotContain(JMS_FILE);
+
+            // an exported key may be overridden; a key the export did not write is named, never its value
+            Files.delete(configDir.resolve(JDBC_FILE));
+            warnings.clear();
+            System.setProperty("forage.ds1.jdbc.username", "other");
+            onStart.invoke(bean, (Object) null);
+            assertThat(warnings).isEmpty();
+            System.setProperty("forage.ds1.jdbc.transaction.enabled", "secret-true");
+            onStart.invoke(bean, (Object) null);
+            assertThat(warnings)
+                    .singleElement()
+                    .asString()
+                    .contains("forage.ds1.jdbc.transaction.enabled", "not read", "FORAGE_QUARKUS_TRANSLATION_SKIP=true")
+                    .doesNotContain("forage.ds1.jdbc.username", "secret-true");
         }
+    }
+
+    /**
+     * A FORAGE_* variable of a translated module: named when the export did not write its key, not when it did, in
+     * either environment name Quarkus reads (a dash as {@code -} or {@code _}).
+     */
+    @Test
+    void startupWarningNamesAnUnreadEnvironmentVariable(@TempDir Path src, @TempDir Path classes, @TempDir Path dir)
+            throws Exception {
+        compileWarning(
+                src,
+                classes,
+                new QuarkusExport.Result(
+                        Map.of(),
+                        Set.of("jdbc", "jms"),
+                        Set.of(),
+                        Set.of("forage.my-ds.jdbc.username", "forage.jms.kind", "forage.jms.pool.enabled"),
+                        Map.of("forage.jms.kind", "artemis", "forage.jms.pool.enabled", "true"),
+                        List.of()));
+
+        assertThat(startWithEnvironment(
+                        classes,
+                        dir,
+                        Map.of(
+                                "FORAGE_MY-DS_JDBC_USERNAME", "u",
+                                "FORAGE_MY_DS_JDBC_USERNAME", "u",
+                                "FORAGE_JMS_KIND", "artemis",
+                                "FORAGE_JMS_POOL_ENABLED", "true")))
+                .isEmpty();
+        assertThat(startWithEnvironment(
+                        classes,
+                        dir,
+                        Map.of(
+                                "FORAGE_MY-DS_JDBC_TRANSACTION_ENABLED",
+                                "secret-true",
+                                "FORAGE_JMS_SSL_ENABLED",
+                                "true")))
+                .contains("FORAGE_MY-DS_JDBC_TRANSACTION_ENABLED", "FORAGE_JMS_SSL_ENABLED", "not read")
+                .doesNotContain("secret-true");
+        // a selector or handled key set to another value than the exported one is named, never its value
+        assertThat(startWithEnvironment(
+                        classes, dir, Map.of("FORAGE_JMS_KIND", "secret-kind", "FORAGE_JMS_POOL_ENABLED", "true")))
+                .contains("forage.jms.kind", "not applied")
+                .doesNotContain("forage.jms.pool.enabled", "secret-kind", "not read");
+    }
+
+    /** Runs the compiled startup warning in a JVM with these environment variables; returns what it warned. */
+    private static String startWithEnvironment(Path classes, Path dir, Map<String, String> env) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(
+                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                        "-Dforage.home.dir=" + dir,
+                        "-cp",
+                        classes.toString(),
+                        "org.acme.Start")
+                .directory(dir.toFile())
+                .redirectErrorStream(true);
+        builder.environment().keySet().removeIf(key -> key.startsWith("FORAGE_"));
+        builder.environment().putAll(env);
+        Process process = builder.start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(process.waitFor()).as(output).isZero();
+        return output.strip();
+    }
+
+    /** Writes the startup warning of {@code result} and compiles it, with stubs of the Quarkus API it uses. */
+    private static void compileWarning(Path src, Path classes, QuarkusExport.Result result) throws IOException {
+        QuarkusExport.writeWarning(src, "org.acme", result);
+        // the Quarkus API it uses
+        Map<String, String> stubs = Map.of(
+                "org/acme/Start.java",
+                """
+                package org.acme;
+                public class Start {
+                    public static void main(String[] args) {
+                        new ForageConfigFileWarning().onStart(null);
+                        org.jboss.logging.Logger.WARNINGS.forEach(System.out::println);
+                    }
+                }
+                """,
+                "io/quarkus/runtime/StartupEvent.java",
+                "package io.quarkus.runtime; public class StartupEvent {}",
+                "jakarta/enterprise/context/ApplicationScoped.java",
+                "package jakarta.enterprise.context; public @interface ApplicationScoped {}",
+                "jakarta/enterprise/event/Observes.java",
+                "package jakarta.enterprise.event; public @interface Observes {}",
+                "org/jboss/logging/Logger.java",
+                """
+                package org.jboss.logging;
+                public class Logger {
+                    public static final java.util.List<String> WARNINGS = new java.util.ArrayList<>();
+                    public static Logger getLogger(Class<?> type) { return new Logger(); }
+                    public void warnf(String format, Object... params) { WARNINGS.add(String.format(format, params)); }
+                }
+                """);
+        for (var stub : stubs.entrySet()) {
+            Files.createDirectories(src.resolve(stub.getKey()).getParent());
+            Files.writeString(src.resolve(stub.getKey()), stub.getValue());
+        }
+        List<String> args = new ArrayList<>(List.of("-d", classes.toString(), "-cp", classes.toString()));
+        try (Stream<Path> files = Files.walk(src)) {
+            files.filter(f -> f.toString().endsWith(".java"))
+                    .map(Path::toString)
+                    .forEach(args::add);
+        }
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)))
+                .isZero();
     }
 
     /**

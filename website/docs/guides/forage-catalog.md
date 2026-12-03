@@ -166,6 +166,7 @@ Config entries define the properties a user can set. Each entry carries enough m
 | `quarkusUnit` | Unit appended to the Quarkus value (`S`, `M`). Present only when there is one |
 | `quarkusIgnored` | `true`: the entry has no effect on Quarkus, so `camel export --runtime=quarkus` leaves it untranslated (with a note). From the module descriptor's `quarkusIgnoredProperties()`. Present only when `true` |
 | `quarkusHandled` | `true`: the entry has no Quarkus key of its own, but the export handles it (e.g. `forage.jms.pool.enabled`, a catalog condition). From the module descriptor's `quarkusHandledProperties()`. Present only when `true` |
+| `quarkusRequired` | `true`: the export needs a non-blank value (e.g. `forage.jms.broker.url` for Artemis, `forage.jdbc.url`); unset or blank, the module stays `forage.*`. From the module descriptor's `quarkusRequiredProperties()`. Present only when `true` |
 | `quarkusSelector` | On the entry selecting the bean (e.g. `forage.jdbc.db.kind`): the selected bean needs Quarkus runtime dependencies in the catalog. `kinds`: the kinds translated, each with the Quarkus keys it adds (absent: any kind). `defaultOnly`: named configurations are not translated. From the module descriptor's `quarkusSelector()` |
 
 **Supported types:**

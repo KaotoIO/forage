@@ -75,6 +75,23 @@ class QuarkusPropertiesCatalogTest {
         }
     }
 
+    /** {@code quarkusRequired} is exactly the descriptors' {@code quarkusRequiredProperties()}. */
+    @Test
+    void catalogHasTheRequiredLists() throws Exception {
+        Set<String> expected = new TreeSet<>();
+        new JmsModuleDescriptor().quarkusRequiredProperties().forEach(key -> expected.add("forage.jms." + key));
+        new JdbcModuleDescriptor().quarkusRequiredProperties().forEach(key -> expected.add("forage.jdbc." + key));
+        assertThat(expected).contains("forage.jms.broker.url", "forage.jdbc.url");
+
+        for (String file : List.of("forage-catalog.json", "forage-configuration-catalog.json")) {
+            Set<String> required = new TreeSet<>();
+            read(file)
+                    .findParents("quarkusRequired")
+                    .forEach(node -> required.add(node.get("name").asText()));
+            assertThat(required).isEqualTo(expected);
+        }
+    }
+
     /** {@code quarkusSelector} is exactly the descriptors' {@code quarkusSelector()}. */
     @Test
     void catalogHasTheSelectors() throws Exception {

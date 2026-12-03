@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.citrusframework.TestActionBuilder;
 import org.citrusframework.camel.actions.CamelActionBuilder;
 import org.citrusframework.context.TestContext;
+import org.citrusframework.jbang.ProcessAndOutput;
 import org.citrusframework.junit.jupiter.CitrusExtensionHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -105,11 +106,9 @@ public class IntegrationTestSetupExtension implements BeforeEachCallback, AfterA
                 // future Citrus version by providing a class-level TestContext. Until then, we
                 // capture the OS process ID and destroy the process directly in afterAll().
                 TestContext testContext = CitrusExtensionHelper.getTestContext(context);
-                Object pidValue = testContext.getVariables().get(integrationName + ":pid");
-                if (pidValue != null) {
-                    // the handle of the running process: stopping it later never hits a process that reuses the pid
-                    ProcessHandle.of(Long.parseLong(pidValue.toString()))
-                            .ifPresent(handle -> closeables.add(() -> destroyProcessTree(integrationName, handle)));
+                ProcessHandle process = launchedProcess(testContext, integrationName);
+                if (process != null) {
+                    closeables.add(() -> destroyProcessTree(integrationName, process));
                 }
             }
         }
@@ -149,6 +148,22 @@ public class IntegrationTestSetupExtension implements BeforeEachCallback, AfterA
     }
 
     /**
+     * The process that Citrus started for the integration, or null when it started none. Its handle never stops
+     * another process that reuses the pid, nor a later integration with the same name.
+     */
+    public static ProcessHandle launchedProcess(TestContext context, String integrationName) {
+        Object pid = context.getVariables().get(integrationName + ":pid");
+        if (pid == null) {
+            return null;
+        }
+        Object launched = context.getVariables().get(integrationName + ":process:" + pid);
+        if (launched instanceof ProcessAndOutput pao) {
+            return pao.getProcess().toHandle();
+        }
+        return ProcessHandle.of(Long.parseLong(pid.toString())).orElse(null);
+    }
+
+    /**
      * Destroys the process tree of a Camel integration and waits for every process of it to exit. Camel JBang may
      * spawn child processes (e.g. mvn quarkus:run → java) that hold resources such as network ports: killing only
      * the top-level process can leave them running.
@@ -157,14 +172,18 @@ public class IntegrationTestSetupExtension implements BeforeEachCallback, AfterA
      * another process that reuses the pid.
      */
     public static void destroyProcessTree(String integrationName, ProcessHandle handle) {
-        // the descendants first, as the launcher may wait for them
-        List<ProcessHandle> tree = Stream.concat(handle.descendants(), Stream.of(handle))
-                .filter(ProcessHandle::isAlive)
-                .toList();
-        if (tree.isEmpty()) {
+        List<ProcessHandle> descendants =
+                handle.isAlive() ? handle.descendants().toList() : List.of();
+        // isAlive() checks that the pid still belongs to the process of the handle, descendants() does not: trust the
+        // descendants only if it still does once they are known
+        if (!handle.isAlive()) {
             LOG.info("Camel integration '{}' (pid: {}) already stopped", integrationName, handle.pid());
             return;
         }
+        // the descendants first, as the launcher may wait for them
+        List<ProcessHandle> tree = Stream.concat(descendants.stream(), Stream.of(handle))
+                .filter(ProcessHandle::isAlive)
+                .toList();
         LOG.info("Stopping Camel integration '{}' (pid: {})", integrationName, handle.pid());
         tree.forEach(process -> {
             if (process != handle) {
@@ -182,6 +201,13 @@ public class IntegrationTestSetupExtension implements BeforeEachCallback, AfterA
                 integrationName,
                 handle.pid(),
                 survivors.stream().map(ProcessHandle::pid).toList());
+        // with the processes that the survivors have started while stopping
+        survivors = Stream.concat(
+                        survivors.stream().filter(ProcessHandle::isAlive).flatMap(ProcessHandle::descendants),
+                        survivors.stream())
+                .filter(ProcessHandle::isAlive)
+                .distinct()
+                .toList();
         survivors.forEach(ProcessHandle::destroyForcibly);
         survivors = awaitExit(survivors, TimeUnit.SECONDS.toMillis(5));
         if (!survivors.isEmpty()) {

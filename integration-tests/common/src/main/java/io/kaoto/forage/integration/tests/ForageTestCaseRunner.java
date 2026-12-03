@@ -9,7 +9,6 @@ import org.citrusframework.api.actions.camel.CamelIntegrationRunCustomizedAction
 import org.citrusframework.base.DefaultTestCaseRunner;
 import org.citrusframework.camel.actions.CamelStopIntegrationAction;
 import org.citrusframework.context.TestContext;
-import org.citrusframework.jbang.ProcessAndOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.kaoto.forage.plugin.ExportHelper;
@@ -82,7 +81,7 @@ public class ForageTestCaseRunner extends DefaultTestCaseRunner {
                 String integrationName = stop.build().getIntegrationName();
                 // the handle of the process that has just started, taken now: stopping it at the end of the test
                 // never hits another process that reuses the pid, or a later integration with the same name
-                ProcessHandle process = launchedProcess(integrationName);
+                ProcessHandle process = IntegrationTestSetupExtension.launchedProcess(context, integrationName);
                 if (process != null) {
                     finalActions.set(
                             i,
@@ -91,18 +90,6 @@ public class ForageTestCaseRunner extends DefaultTestCaseRunner {
                 }
             }
         }
-    }
-
-    private ProcessHandle launchedProcess(String integrationName) {
-        Object pid = context.getVariables().get(integrationName + ":pid");
-        if (pid == null) {
-            return null;
-        }
-        Object launched = context.getVariables().get(integrationName + ":process:" + pid);
-        if (launched instanceof ProcessAndOutput pao) {
-            return pao.getProcess().toHandle();
-        }
-        return ProcessHandle.of(Long.parseLong(pid.toString())).orElse(null);
     }
 
     private <T extends TestAction> void initializeTestAction(CamelIntegrationRunCustomizedActionBuilder<?, ?> builder) {

@@ -74,6 +74,11 @@ Setting `forage.jms.transaction.enabled=true` switches the module to XA mode:
 - The Camel JMS component is configured with a JTA transaction manager, so consumers receive
   each message inside a JTA transaction and a rollback returns the message to the broker.
 
+!!! warning "Exporting with Camel 4.24.0"
+    With Camel 4.24.0, exporting a route that refers to `PROPAGATION_REQUIRED` fails to Spring Boot, and to Quarkus
+    when JMS has XA transactions and JDBC does not. See
+    [Troubleshooting](../guides/troubleshooting.md#export-of-a-transacted-route-fails-camel-4240) for the workaround.
+
 ### Mixed XA and Non-XA Brokers
 
 Transaction wiring is scoped per broker. In a mixed setup — one XA broker for transactional

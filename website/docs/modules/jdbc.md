@@ -95,6 +95,10 @@ enlists connections in the Narayana transaction manager (initialized from the
 `forage.jdbc.transaction.*` properties), and JTA transaction policies (`PROPAGATION_REQUIRED`,
 `REQUIRES_NEW`, ...) are registered for use with the `transacted` EIP.
 
+!!! warning "Exporting with Camel 4.24.0"
+    With Camel 4.24.0, exporting a route that refers to `PROPAGATION_REQUIRED` fails to Spring Boot. See
+    [Troubleshooting](../guides/troubleshooting.md#export-of-a-transacted-route-fails-camel-4240) for the workaround.
+
 !!! note "DB2"
     The DB2 XA datasource (`DB2XADataSource`) cannot take a JDBC URL, so in XA mode Forage reads
     the server, port, database and any `:property=value;` settings from `forage.jdbc.url` and

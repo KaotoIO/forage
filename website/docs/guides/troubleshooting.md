@@ -243,6 +243,39 @@ ClassNotFoundException: io.kaoto.forage.jdbc.postgresql.PostgresqlJdbc
 2. Run from directory containing properties files
 3. Check plugin is installed: `camel plugin list`
 
+#### Export of a Transacted Route Fails (Camel 4.24.0)
+
+**Error:**
+```
+Failed to create route: ... Transacted[ref:PROPAGATION_REQUIRED] ...
+NoSuchBeanException: No bean could be found in the registry for: PROPAGATION_REQUIRED of type: org.apache.camel.spi.Policy
+```
+
+**Cause:**
+
+`camel export` loads the routes to find their dependencies. Since Camel 4.24.0 it no longer registers a placeholder
+for the transaction policy that a `transacted` step refers to, such as `ref: PROPAGATION_REQUIRED`
+([CAMEL-28093](https://issues.apache.org/jira/browse/CAMEL-28093)). With Forage XA transactions, the export fails when
+no Forage module registers the policy while exporting:
+
+- to Spring Boot, where the Forage starters register the policies when the application starts;
+- to Quarkus, when JMS has XA transactions and JDBC does not.
+
+`camel run --runtime=spring-boot` and `camel run --runtime=quarkus` export the routes first, so they fail the same way.
+`camel run` and `camel forage run` on the default runtime, and a `transacted` step without `ref`, are not affected.
+
+**Solution:**
+
+Add `--ignore-loading-error` to the command, for example:
+
+```bash
+camel export --runtime=spring-boot --directory=./my-app --ignore-loading-error
+```
+
+Use it only when the application provides the policy: on Spring Boot, a Forage JDBC or JMS starter with XA
+transactions enabled; on Quarkus, the Camel Quarkus JTA extension. The option also hides any other loading error, so
+check the output of the export, and start the application to verify.
+
 ### Spring Boot
 
 #### Beans Not Auto-Configured

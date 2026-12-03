@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Forage** is a plugin extension for Apache Camel that provides opinionated bean factories for simplified component configuration. The library eliminates manual Java bean instantiation by providing factory classes configurable through properties files, environment variables, or system properties.
 
 **Technology Stack:**
-- Java 17+
+- Java 21+ (Camel 4.24 requires Java 21)
 - Apache Camel 4.x
 - LangChain4j 1.x
 - Maven, Spotless (Palantir Java Format), JUnit 5, AssertJ, Testcontainers, Citrus Test Framework
@@ -22,7 +22,7 @@ micro-to-micro against Apache Camel on the current-LTS line (`1.6.0` ↔ Camel `
 |--------|--------|---------|--------|
 | `main` | Current Camel LTS | `1.6.x` | Follows the current Camel LTS release (currently 4.22.x). Active, primary branch — micro bumps (`1.6.0` → `1.6.1` → ...) for each release. |
 | `camel-4.18.x` | Previous Camel LTS | `1.4.x` | Maintenance branch for the previous LTS line (Camel 4.18.x), branched from `main` when Camel 4.22 became LTS. Micro bumps (`1.4.1` → `1.4.2` → ...) as needed. |
-| `camel-latest` | Latest (non-LTS) Camel | `1.7.x` | Follows the latest non-LTS Camel release (currently 4.23.x), rebased from `main` when Camel 4.23 shipped. The Quarkus runtime stays on the newest released Camel Quarkus (3.40.x, Camel 4.22.x) until Camel Quarkus ships a release built on 4.23. |
+| `camel-latest` | Latest (non-LTS) Camel | `1.7.x` | Follows the latest non-LTS Camel release (currently 4.24.x), rebased from `main` when Camel 4.23 shipped. The Quarkus runtime stays on the newest released Camel Quarkus (3.40.x, Camel 4.22.x) until Camel Quarkus ships a release built on the latest Camel. |
 
 When a new Camel LTS lands, the current `main` line becomes the new `camel-N.M.x`
 maintenance branch (via a fresh branch off `main`, not a rename), `main` is upgraded
@@ -31,7 +31,7 @@ Camel considers "latest" at that point.
 
 When changing `camel.version` to a new Camel minor, also update the literal
 `camel.jbang.plugin.camel-versions` range in `tooling/camel-jbang-plugin-forage/pom.xml`
-(e.g. `[4.23.0,4.24.0)`). The plugin warns when the running Camel CLI is outside it, and
+(e.g. `[4.24.0,4.25.0)`). The plugin warns when the running Camel CLI is outside it, and
 `CamelCompatibilityTest` fails the build if `camel.version` is not inside it.
 
 ### Backporting

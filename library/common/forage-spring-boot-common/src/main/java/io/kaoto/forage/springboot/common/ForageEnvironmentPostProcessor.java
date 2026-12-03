@@ -8,8 +8,8 @@ import java.nio.file.Path;
 import java.util.Properties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
-import org.springframework.boot.env.EnvironmentPostProcessor;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.PropertiesPropertySource;
 import org.springframework.core.io.Resource;
@@ -34,7 +34,7 @@ import io.kaoto.forage.core.util.config.PropertyFileLocator;
  *       features ({@code @Value}, {@code @ConditionalOnProperty}) can access Forage properties</li>
  * </ol>
  *
- * <p>Registered via {@code META-INF/spring/org.springframework.boot.env.EnvironmentPostProcessor.imports}.
+ * <p>Registered in {@code META-INF/spring.factories} under {@code org.springframework.boot.EnvironmentPostProcessor}.
  *
  * @since 1.1
  */

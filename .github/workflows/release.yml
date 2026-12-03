@@ -29,7 +29,7 @@ jobs:
       - name: Setup Java
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
-          java-version: 17
+          java-version: 21
           distribution: 'zulu'
           server-id: central
           server-username: MAVEN_USERNAME

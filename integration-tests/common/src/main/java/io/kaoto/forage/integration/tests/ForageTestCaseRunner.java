@@ -1,11 +1,13 @@
 package io.kaoto.forage.integration.tests;
 
+import java.util.List;
 import org.citrusframework.GherkinTestActionRunner;
 import org.citrusframework.TestAction;
 import org.citrusframework.TestActionBuilder;
 import org.citrusframework.TestCase;
 import org.citrusframework.api.actions.camel.CamelIntegrationRunCustomizedActionBuilder;
 import org.citrusframework.base.DefaultTestCaseRunner;
+import org.citrusframework.camel.actions.CamelStopIntegrationAction;
 import org.citrusframework.context.TestContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,18 +19,28 @@ import io.kaoto.forage.plugin.ExportHelper;
 public class ForageTestCaseRunner extends DefaultTestCaseRunner {
     private static final Logger LOG = LoggerFactory.getLogger(ForageTestCaseRunner.class);
 
+    private final TestContext context;
+
     public ForageTestCaseRunner(TestContext context) {
         super(context);
+        this.context = context;
     }
 
     public ForageTestCaseRunner(TestCase testCase, TestContext context) {
         super(testCase, context);
+        this.context = context;
     }
 
     @Override
     public <T extends TestAction> GherkinTestActionRunner given(TestActionBuilder<T> builder) {
         if (builder instanceof CamelIntegrationRunCustomizedActionBuilder<?, ?> camelBuilder) {
             initializeTestAction(camelBuilder);
+            int finalActions = context.getFinalActions().size();
+            try {
+                return super.given(builder);
+            } finally {
+                stopIntegrationsWithTheirProcesses(finalActions);
+            }
         }
         return super.given(builder);
     }
@@ -37,8 +49,47 @@ public class ForageTestCaseRunner extends DefaultTestCaseRunner {
     public <T extends TestAction> GherkinTestActionRunner when(TestActionBuilder<T> builder) {
         if (builder instanceof CamelIntegrationRunCustomizedActionBuilder<?, ?> camelBuilder) {
             initializeTestAction(camelBuilder);
+            int finalActions = context.getFinalActions().size();
+            try {
+                return super.when(builder);
+            } finally {
+                stopIntegrationsWithTheirProcesses(finalActions);
+            }
         }
         return super.when(builder);
+    }
+
+    /**
+     * Replaces the {@code camel stop} that Citrus adds for the integration it has just started, to run at the end of
+     * the test (unless the test turned {@code autoRemove} off), by stopping the processes of the integration, as
+     * {@link IntegrationTestSetupExtension} does for the integration of a test class.
+     *
+     * <p>Citrus stops the launcher process it started, then each process of the launcher, and fails the test when
+     * {@code camel stop} does not exit with 0. Since Camel 4.24, {@code camel stop} exits with 3 for a process that is
+     * not a running integration, such as the CLI itself or an integration that has stopped or exited before the end
+     * of the test. It also waits up to 60 seconds for the JVM of the integration to exit, and exits with 124 when it
+     * keeps running once Camel has stopped, as the Spring Boot integrations and the Spring RabbitMQ ones of these
+     * tests do.
+     *
+     * @param from the number of final actions before the integration started: only the actions added since are
+     *     replaced
+     */
+    private void stopIntegrationsWithTheirProcesses(int from) {
+        List<TestActionBuilder<?>> finalActions = context.getFinalActions();
+        for (int i = from; i < finalActions.size(); i++) {
+            if (finalActions.get(i) instanceof CamelStopIntegrationAction.Builder stop) {
+                String integrationName = stop.build().getIntegrationName();
+                // the handle of the process that has just started, taken now: stopping it at the end of the test
+                // never hits another process that reuses the pid, or a later integration with the same name
+                ProcessHandle process = IntegrationTestSetupExtension.launchedProcess(context, integrationName);
+                if (process != null) {
+                    finalActions.set(
+                            i,
+                            () -> testContext ->
+                                    IntegrationTestSetupExtension.destroyProcessTree(integrationName, process));
+                }
+            }
+        }
     }
 
     private <T extends TestAction> void initializeTestAction(CamelIntegrationRunCustomizedActionBuilder<?, ?> builder) {

@@ -13,9 +13,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.citrusframework.TestActionBuilder;
 import org.citrusframework.camel.actions.CamelActionBuilder;
 import org.citrusframework.context.TestContext;
+import org.citrusframework.jbang.ProcessAndOutput;
 import org.citrusframework.junit.jupiter.CitrusExtensionHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -104,10 +106,9 @@ public class IntegrationTestSetupExtension implements BeforeEachCallback, AfterA
                 // future Citrus version by providing a class-level TestContext. Until then, we
                 // capture the OS process ID and destroy the process directly in afterAll().
                 TestContext testContext = CitrusExtensionHelper.getTestContext(context);
-                Object pidValue = testContext.getVariables().get(integrationName + ":pid");
-                if (pidValue != null) {
-                    long pid = Long.parseLong(pidValue.toString());
-                    closeables.add(() -> destroyProcess(integrationName, pid));
+                ProcessHandle process = launchedProcess(testContext, integrationName);
+                if (process != null) {
+                    closeables.add(() -> destroyProcessTree(integrationName, process));
                 }
             }
         }
@@ -142,37 +143,103 @@ public class IntegrationTestSetupExtension implements BeforeEachCallback, AfterA
     public static void destroyProcess(String integrationName, long pid) {
         ProcessHandle.of(pid)
                 .ifPresentOrElse(
-                        handle -> {
-                            LOG.info("Stopping Camel integration '{}' (pid: {})", integrationName, pid);
-                            // Destroy the entire process tree. Camel JBang may spawn child processes
-                            // (e.g. mvn quarkus:run → java) that hold resources such as network ports.
-                            // Killing only the top-level process can leave children running.
-                            handle.descendants().forEach(descendant -> {
-                                LOG.info("Stopping descendant process (pid: {})", descendant.pid());
-                                descendant.destroy();
-                            });
-                            handle.destroy();
-                            try {
-                                handle.onExit().get(10, TimeUnit.SECONDS);
-                                LOG.info("Camel integration '{}' (pid: {}) stopped", integrationName, pid);
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                                LOG.warn(
-                                        "Interrupted while waiting for Camel integration '{}' (pid: {}) to stop, forcing kill",
-                                        integrationName,
-                                        pid);
-                                handle.descendants().forEach(ProcessHandle::destroyForcibly);
-                                handle.destroyForcibly();
-                            } catch (Exception e) {
-                                LOG.warn(
-                                        "Camel integration '{}' (pid: {}) did not stop gracefully, forcing kill",
-                                        integrationName,
-                                        pid);
-                                handle.descendants().forEach(ProcessHandle::destroyForcibly);
-                                handle.destroyForcibly();
-                            }
-                        },
+                        handle -> destroyProcessTree(integrationName, handle),
                         () -> LOG.info("Camel integration '{}' (pid: {}) already stopped", integrationName, pid));
+    }
+
+    /**
+     * The process that Citrus started for the integration, or null when it started none. Its handle never stops
+     * another process that reuses the pid, nor a later integration with the same name.
+     */
+    public static ProcessHandle launchedProcess(TestContext context, String integrationName) {
+        Object pid = context.getVariables().get(integrationName + ":pid");
+        if (pid == null) {
+            return null;
+        }
+        Object launched = context.getVariables().get(integrationName + ":process:" + pid);
+        if (launched instanceof ProcessAndOutput pao) {
+            return pao.getProcess().toHandle();
+        }
+        return ProcessHandle.of(Long.parseLong(pid.toString())).orElse(null);
+    }
+
+    /**
+     * Destroys the process tree of a Camel integration and waits for every process of it to exit. Camel JBang may
+     * spawn child processes (e.g. mvn quarkus:run → java) that hold resources such as network ports: killing only
+     * the top-level process can leave them running.
+     *
+     * <p>Take the handle while the process runs: a handle knows the start time of its process, so it never stops
+     * another process that reuses the pid.
+     */
+    public static void destroyProcessTree(String integrationName, ProcessHandle handle) {
+        List<ProcessHandle> descendants =
+                handle.isAlive() ? handle.descendants().toList() : List.of();
+        // isAlive() checks that the pid still belongs to the process of the handle, descendants() does not: trust the
+        // descendants only if it still does once they are known
+        if (!handle.isAlive()) {
+            LOG.info("Camel integration '{}' (pid: {}) already stopped", integrationName, handle.pid());
+            return;
+        }
+        // the descendants first, as the launcher may wait for them
+        List<ProcessHandle> tree = Stream.concat(descendants.stream(), Stream.of(handle))
+                .filter(ProcessHandle::isAlive)
+                .toList();
+        LOG.info("Stopping Camel integration '{}' (pid: {})", integrationName, handle.pid());
+        tree.forEach(process -> {
+            if (process != handle) {
+                LOG.info("Stopping descendant process (pid: {})", process.pid());
+            }
+            process.destroy();
+        });
+        List<ProcessHandle> survivors = awaitExit(tree, TimeUnit.SECONDS.toMillis(10));
+        if (survivors.isEmpty()) {
+            LOG.info("Camel integration '{}' (pid: {}) stopped", integrationName, handle.pid());
+            return;
+        }
+        LOG.warn(
+                "Camel integration '{}' (pid: {}) did not stop gracefully, forcing kill of {}",
+                integrationName,
+                handle.pid(),
+                survivors.stream().map(ProcessHandle::pid).toList());
+        // with the processes that the survivors have started while stopping
+        survivors = Stream.concat(
+                        survivors.stream().filter(ProcessHandle::isAlive).flatMap(ProcessHandle::descendants),
+                        survivors.stream())
+                .filter(ProcessHandle::isAlive)
+                .distinct()
+                .toList();
+        survivors.forEach(ProcessHandle::destroyForcibly);
+        survivors = awaitExit(survivors, TimeUnit.SECONDS.toMillis(5));
+        if (!survivors.isEmpty()) {
+            LOG.warn(
+                    "Processes {} of Camel integration '{}' are still running",
+                    survivors.stream().map(ProcessHandle::pid).toList(),
+                    integrationName);
+        }
+    }
+
+    /**
+     * Waits until the processes have exited, at most the given time in all.
+     *
+     * @return the processes that still run
+     */
+    private static List<ProcessHandle> awaitExit(List<ProcessHandle> processes, long timeoutMillis) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        for (ProcessHandle process : processes) {
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) {
+                break;
+            }
+            try {
+                process.onExit().get(remaining, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception e) {
+                // timed out: the processes that still run are returned
+            }
+        }
+        return processes.stream().filter(ProcessHandle::isAlive).toList();
     }
 
     @Override

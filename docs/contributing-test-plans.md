@@ -22,7 +22,7 @@ Every plan must declare required tools in a prerequisites table:
 
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
-| `java` | 17+ | `java -version` |
+| `java` | 21+ | `java -version` |
 | `camel` (JBang) | 4.16+ | `camel version` |
 | `docker` or `podman` | any | `docker --version` or `podman --version` |
 | `mvn` | 3.9+ (for local builds) | `mvn -version` |

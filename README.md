@@ -291,8 +291,8 @@ public class MyRoutes extends RouteBuilder {
 
 ## Requirements
 
-- Java 17+
-- Apache Camel 4.23.0+
+- Java 21+
+- Apache Camel 4.24.0+
 - LangChain4j 1.21.0+
 
 ## Contributing

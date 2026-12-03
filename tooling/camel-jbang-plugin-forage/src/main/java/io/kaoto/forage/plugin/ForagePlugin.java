@@ -174,9 +174,10 @@ public class ForagePlugin implements Plugin {
                     QuarkusExport.writeWarning(
                             resources.resolveSibling("java"),
                             System.getProperty(EXPORT_PACKAGE, "io.kaoto.forage.export"),
-                            result.files());
+                            result);
                 } catch (IOException e) {
-                    printer.println("Forage startup warning about unread module files not added: " + e.getMessage());
+                    printer.println(
+                            "Forage startup warning about unread module files and keys not added: " + e.getMessage());
                 }
             }
             return result.modules();

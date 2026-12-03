@@ -84,8 +84,8 @@ public class CatalogGenerator {
     /**
      * Sets {@code quarkusProperty} / {@code quarkusUnit} on the config entries listed by a module descriptor's
      * {@code quarkusProperties()} (forageKey, quarkusKey, unit), and {@code quarkusIgnored} on those listed by
-     * {@code quarkusIgnoredProperties()}, {@code quarkusHandled} on those listed by {@code quarkusHandledProperties()}
-     * (Forage keys), and {@code quarkusSelector} on the entry named by {@code quarkusSelector()}. A descriptor without
+     * {@code quarkusIgnoredProperties()}, {@code quarkusHandled} on those listed by {@code quarkusHandledProperties()},
+     * {@code quarkusRequired} on those listed by {@code quarkusRequiredProperties()} (Forage keys), and {@code quarkusSelector} on the entry named by {@code quarkusSelector()}. A descriptor without
      * {@code quarkusProperties()} may give {@code quarkusUnsupportedReason()}, written to the catalog's
      * {@code quarkusUnsupported} under its {@code modulePrefix()}. The descriptors are
      * loaded from the project classpath in an isolated class loader and read by reflection: the plugin does not depend
@@ -146,6 +146,11 @@ public class CatalogGenerator {
                         String name = "forage." + module + "." + forageKey;
                         entries(components, descriptorClass + ".quarkusHandledProperties()", name)
                                 .forEach(entry -> entry.setQuarkusHandled(true));
+                    }
+                    for (Object forageKey : list(descriptor, "quarkusRequiredProperties")) {
+                        String name = "forage." + module + "." + forageKey;
+                        entries(components, descriptorClass + ".quarkusRequiredProperties()", name)
+                                .forEach(entry -> entry.setQuarkusRequired(true));
                     }
                     Object selector = optional(descriptor, "quarkusSelector");
                     if (selector != null) {

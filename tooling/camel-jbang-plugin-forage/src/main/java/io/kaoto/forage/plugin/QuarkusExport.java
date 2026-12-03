@@ -81,12 +81,19 @@ final class QuarkusExport {
     }
 
     /**
-     * The added Quarkus properties, the translated modules (their Forage artifacts are not needed) and their files (not
-     * read at runtime).
+     * The added Quarkus properties, the translated modules (their Forage artifacts are not needed), their files (not
+     * read at runtime), the Forage keys the Quarkus properties read, and the selector and handled keys with the value
+     * the export applied (a different runtime value is not applied).
      */
-    record Result(Map<String, String> properties, Set<String> modules, Set<String> files, List<String> notes) {}
+    record Result(
+            Map<String, String> properties,
+            Set<String> modules,
+            Set<String> files,
+            Set<String> keys,
+            Map<String, String> fixed,
+            List<String> notes) {}
 
-    /** The class the export adds to warn at startup about module files the app does not read. */
+    /** The class the export adds to warn at startup about module files and Forage keys the app does not read. */
     static final String WARNING_CLASS = "ForageConfigFileWarning";
 
     private QuarkusExport() {}
@@ -139,7 +146,8 @@ final class QuarkusExport {
 
     private static Result translate(Path resources, Properties application, Set<String> allowed) throws IOException {
         ForageCatalogReader catalog = ForageCatalogReader.getInstance();
-        Result result = new Result(new TreeMap<>(), new TreeSet<>(), new TreeSet<>(), new ArrayList<>());
+        Result result = new Result(
+                new TreeMap<>(), new TreeSet<>(), new TreeSet<>(), new TreeSet<>(), new TreeMap<>(), new ArrayList<>());
         Map<String, Map<String, To>> table = table(catalog);
         for (String module : table.keySet()) {
             // the factory file and the files of its beans (e.g. forage-jms-artemis.properties)
@@ -170,6 +178,8 @@ final class QuarkusExport {
                 reason = "default and named configurations together";
             }
             Map<String, String> translated = new TreeMap<>();
+            Set<String> keys = new TreeSet<>();
+            Map<String, String> fixed = new TreeMap<>();
             List<String> ignored = new ArrayList<>();
             for (var config : configs.entrySet()) {
                 if (reason == null) {
@@ -180,6 +190,8 @@ final class QuarkusExport {
                             config.getKey(),
                             config.getValue(),
                             translated,
+                            keys,
+                            fixed,
                             ignored);
                 }
             }
@@ -195,6 +207,8 @@ final class QuarkusExport {
                 continue;
             }
             result.properties().putAll(translated);
+            result.keys().addAll(keys);
+            result.fixed().putAll(fixed);
             result.modules().add(module);
             result.files().addAll(files);
             result.notes()
@@ -270,8 +284,9 @@ final class QuarkusExport {
     }
 
     /**
-     * Adds the Quarkus properties of one configuration and its keys without effect on Quarkus to {@code ignored}, or
-     * returns why the module stays forage.*.
+     * Adds the Quarkus properties of one configuration, the Forage keys they read to {@code keys}, its selector and
+     * handled keys with the exported value to {@code fixed} and its keys without effect on Quarkus to {@code ignored},
+     * or returns why the module stays forage.*.
      */
     private static String translate(
             ForageCatalogReader catalog,
@@ -280,6 +295,8 @@ final class QuarkusExport {
             String name,
             Map<String, String> values,
             Map<String, String> translated,
+            Set<String> keys,
+            Map<String, String> fixed,
             List<String> ignored) {
         String prefix = "forage." + (name.isEmpty() ? "" : name + ".") + module + ".";
         for (var entry : values.entrySet()) {
@@ -304,7 +321,10 @@ final class QuarkusExport {
             String key = prefix + entry.getName().substring(("forage." + module + ".").length());
             if (entry.getDefaultValue() != null) {
                 defaults.put(key, entry.getDefaultValue());
-            } else if (entry.isRequired() && !values.containsKey(key)) {
+            } else if ((entry.isRequired() && !values.containsKey(key))
+                    // blank as unset: Forage writes no Quarkus key for it
+                    || (entry.isQuarkusRequired()
+                            && values.getOrDefault(key, "").isBlank())) {
                 return key + " is not set";
             }
         }
@@ -329,6 +349,12 @@ final class QuarkusExport {
         for (var entry : table.entrySet()) {
             To to = entry.getValue();
             if (to.key() == null) {
+                if (!to.ignored()) {
+                    // a selector or handled key: read by the export, a different runtime value is not applied
+                    String forageKey = prefix + entry.getKey();
+                    keys.add(forageKey);
+                    fixed.put(forageKey, values.getOrDefault(forageKey, defaults.getOrDefault(forageKey, "")));
+                }
                 continue;
             }
             String key = to.key().replace("{name}", quarkusName);
@@ -337,11 +363,13 @@ final class QuarkusExport {
                 values.forEach((k, v) -> {
                     if (k.startsWith(forageKey)) {
                         translated.put(key + "\"" + k.substring(forageKey.length()) + "\"", expression(k, v));
+                        keys.add(k);
                     }
                 });
             } else {
                 String value = values.getOrDefault(forageKey, defaults.getOrDefault(forageKey, ""));
                 translated.put(key, expression(forageKey, value) + to.unit());
+                keys.add(forageKey);
             }
         }
         return null;
@@ -387,16 +415,18 @@ final class QuarkusExport {
     }
 
     /**
-     * Writes into {@code javaRoot} a bean that logs one warning at startup when one of {@code files} is in a directory
-     * Forage reads it from: the exported app does not read it.
+     * Writes into {@code javaRoot} a bean that logs at startup one warning when one of the {@code files} of the result is
+     * in a directory Forage reads it from, and one when a {@code FORAGE_*} variable or {@code -Dforage.*} property of a
+     * translated module is not one of its {@code keys}: the exported app does not read them; and one when a selector or
+     * handled key is set at runtime to another value than the exported one (named, never its value).
      */
-    static Path writeWarning(Path javaRoot, String packageName, Set<String> files) throws IOException {
+    static Path writeWarning(Path javaRoot, String packageName, Result result) throws IOException {
         Path dir = javaRoot.resolve(packageName.replace('.', '/'));
         Files.createDirectories(dir);
-        return Files.writeString(dir.resolve(WARNING_CLASS + ".java"), warningSource(packageName, files));
+        return Files.writeString(dir.resolve(WARNING_CLASS + ".java"), warningSource(packageName, result));
     }
 
-    static String warningSource(String packageName, Set<String> files) {
+    static String warningSource(String packageName, Result result) {
         return """
                 package %s;
 
@@ -404,17 +434,32 @@ final class QuarkusExport {
                 import java.nio.file.Path;
                 import java.util.ArrayList;
                 import java.util.List;
+                import java.util.Locale;
+                import java.util.Map;
+                import java.util.Set;
+                import java.util.TreeSet;
+                import java.util.regex.Pattern;
 
                 import io.quarkus.runtime.StartupEvent;
                 import jakarta.enterprise.context.ApplicationScoped;
                 import jakarta.enterprise.event.Observes;
                 import org.jboss.logging.Logger;
 
-                /** Added by the Forage export: the Forage files below are not read, their values are in application.properties. */
+                /**
+                 * Added by the Forage export: the Forage files below and Forage keys other than KEYS of the MODULES are not read,
+                 * the exported values are in application.properties.
+                 */
                 @ApplicationScoped
                 public class %s {
 
                     private static final List<String> FILES = List.of(%s);
+
+                    private static final List<String> MODULES = List.of(%s);
+
+                    private static final Set<String> KEYS = Set.of(%s);
+
+                    /** Selector and handled keys with the exported value: a different runtime value is not applied. */
+                    private static final Map<String, String> FIXED = Map.ofEntries(%s);
 
                     void onStart(@Observes StartupEvent event) {
                         List<Path> dirs = new ArrayList<>(List.of(Path.of("")));
@@ -434,19 +479,80 @@ final class QuarkusExport {
                         }
                         if (!found.isEmpty()) {
                             Logger.getLogger(%s.class).warnf(
-                                    "Forage file(s) %%s not read: exported as quarkus.* configuration. Use FORAGE_*, -Dforage.*"
-                                            + " or config/application.properties, or export with FORAGE_QUARKUS_TRANSLATION_SKIP=true",
+                                    "Forage file(s) %%s not read: the export wrote their values as quarkus.* configuration."
+                                            + " Set the keys as FORAGE_*, -Dforage.* or in config/application.properties instead,"
+                                            + " or export with FORAGE_QUARKUS_TRANSLATION_SKIP=true to keep reading Forage files",
                                     String.join(", ", found));
                         }
+                        Set<String> unread = new TreeSet<>();
+                        Set<String> envKeys = new TreeSet<>();
+                        KEYS.forEach(key -> envKeys.add(envName(key)));
+                        for (String module : MODULES) {
+                            Pattern property = Pattern.compile("forage\\\\.([^.]+\\\\.)*" + Pattern.quote(module) + "\\\\..+");
+                            Pattern env = Pattern.compile("FORAGE_(.+_)?" + Pattern.quote(envName(module)) + "_.+");
+                            System.getProperties().stringPropertyNames().stream()
+                                    .filter(key -> property.matcher(key).matches() && !KEYS.contains(key))
+                                    .forEach(unread::add);
+                            System.getenv().keySet().stream()
+                                    .filter(key -> env.matcher(key).matches() && !envKeys.contains(envName(key)))
+                                    .forEach(unread::add);
+                        }
+                        if (!unread.isEmpty()) {
+                            Logger.getLogger(%s.class).warnf(
+                                    "Forage key(s) %%s not read: not in the configuration the export wrote as quarkus.* keys."
+                                            + " Set them before the export, or export with FORAGE_QUARKUS_TRANSLATION_SKIP=true",
+                                    String.join(", ", unread));
+                        }
+                        Set<String> changed = new TreeSet<>();
+                        FIXED.forEach((key, exported) -> {
+                            String value = System.getProperty(key);
+                            for (var env : System.getenv().entrySet()) {
+                                if (envName(env.getKey()).equals(envName(key))) {
+                                    value = env.getValue();
+                                }
+                            }
+                            if (value != null && !value.equals(exported)) {
+                                changed.add(key);
+                            }
+                        });
+                        if (!changed.isEmpty()) {
+                            Logger.getLogger(%s.class).warnf(
+                                    "Forage key(s) %%s not applied: the export fixed their value."
+                                            + " Set them before the export, or export with FORAGE_QUARKUS_TRANSLATION_SKIP=true",
+                                    String.join(", ", changed));
+                        }
+                    }
+
+                    /** The environment name Quarkus reads for a key: other than letters and digits as {@code _}, upper case. */
+                    private static String envName(String key) {
+                        return key.replaceAll("[^A-Za-z0-9]", "_").toUpperCase(Locale.ROOT);
                     }
                 }
                 """
                 .formatted(
                         packageName,
                         WARNING_CLASS,
+                        quoted(result.files()),
+                        quoted(result.modules()),
+                        quoted(result.keys()),
                         String.join(
-                                ", ", files.stream().map(f -> "\"" + f + "\"").toList()),
+                                ", ",
+                                result.fixed().entrySet().stream()
+                                        .map(e -> "Map.entry(" + quoted(Set.of(e.getKey())) + ", "
+                                                + quoted(Set.of(e.getValue())) + ")")
+                                        .toList()),
+                        WARNING_CLASS,
+                        WARNING_CLASS,
                         WARNING_CLASS);
+    }
+
+    /** The values as Java string literals, comma-separated. */
+    private static String quoted(Set<String> values) {
+        return String.join(
+                ", ",
+                values.stream()
+                        .map(v -> "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+                        .toList());
     }
 
     private static String unquoted(String key) {

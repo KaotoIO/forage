@@ -128,6 +128,15 @@ public class JdbcModuleDescriptor implements ForageModuleDescriptor<DataSourceFa
     }
 
     /**
+     * Forage keys (after {@code forage.[<name>.]jdbc.}) the export needs non-blank: blank, the export keeps the module
+     * on {@code forage.*} (an empty Quarkus {@code jdbc.url} would start Dev Services or fail without naming the key).
+     * Read by the catalog build.
+     */
+    public List<String> quarkusRequiredProperties() {
+        return List.of("url");
+    }
+
+    /**
      * The Forage key (after {@code forage.[<name>.]jdbc.}) selecting the bean, the kinds the export translates with the
      * Quarkus keys each adds ({@code null}: any kind with a Quarkus driver in the catalog), and whether only the default
      * configuration is translated.

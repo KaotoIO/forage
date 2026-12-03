@@ -4,9 +4,9 @@ This guide covers both version-to-version upgrade notes and migrating from frame
 
 ---
 
-## Upgrading to 1.6.3
+## Upgrading to 1.6.4
 
-### Changes
+### Behavioral Changes
 
 #### Quarkus export writes JDBC and JMS configuration as Quarkus keys
 
@@ -16,11 +16,11 @@ Keys without effect on Quarkus (catalog `quarkusIgnored`, today `forage.jms.pool
 
 The other modules (agent, CXF, InfluxDB, Spring RabbitMQ, security policies, TLS) stay `forage.*` with their Forage artifacts: no Quarkus extension builds the same bean from `quarkus.*` keys alone. For each one configured, the export prints a note with the module's reason (catalog `quarkusUnsupported`).
 
-The catalog (version `2.1`) and the configuration catalog (version `1.1`) gain new fields. Forage catalog readers before this release (1.7.x and older) reject unknown fields, so update tools that read the catalog with the Forage reader library together with the catalog; readers from this release on ignore unknown fields.
+The catalog (version `2.1`) and the configuration catalog (version `1.1`) gain new fields. Forage catalog readers up to 1.6.3, 1.4.3 and 1.7.0 reject unknown fields, so update tools that read the catalog with the Forage reader library together with the catalog; readers ignore unknown fields from 1.6.4 on, and on the 1.4.x and 1.7.x lines from the release that contains that change.
 
-A module stays `forage.*`, with a note, when any of its keys has no Quarkus equivalent (`transaction.*`, `ssl.*`, repositories, named or non-Artemis JMS, ...), a value contains `{` or `}` or starts with `:`, two files set a key differently, it uses `%profile` keys or `application-<profile>.properties`, its module file (or a bean file such as `forage-jms-artemis.properties`) is in `~/.forage` / `FORAGE_CONFIG_DIR`, or the export reuses earlier run data. Set `FORAGE_QUARKUS_TRANSLATION_SKIP=true` (or `-Dforage.quarkus.translation.skip=true`) to keep everything on `forage.*`.
+A module stays `forage.*`, with a note, when a key it needs is not set or is blank (e.g. `forage.jms.broker.url` for Artemis, `forage.jdbc.url`), any of its keys has no Quarkus equivalent (`transaction.*`, `ssl.*`, repositories, named or non-Artemis JMS, ...), a value contains `{` or `}` or starts with `:`, two files set a key differently, it uses `%profile` keys or `application-<profile>.properties`, its module file (or a bean file such as `forage-jms-artemis.properties`) is in `~/.forage` / `FORAGE_CONFIG_DIR`, or the export reuses earlier run data. Set `FORAGE_QUARKUS_TRANSLATION_SKIP=true` (or `-Dforage.quarkus.translation.skip=true`) to keep everything on `forage.*`.
 
-Differences for translated modules: only the keys the export wrote can be overridden at runtime. A key not in the exported configuration (e.g. `FORAGE_DS1_JDBC_TRANSACTION_ENABLED=true`, a new datasource name or `properties.*` driver key) set only at runtime by `FORAGE_*` / `-Dforage.*` is ignored. `forage-*.properties` files are not read at runtime: a module file mounted in the working directory, `FORAGE_CONFIG_DIR` or `~/.forage` after the export is ignored (the export adds a small `ForageConfigFileWarning` bean that logs a warning at startup naming such a file); set the keys as `FORAGE_*` or in `config/application.properties` instead, or export with the off switch.
+Differences for translated modules: only the keys the export wrote can be overridden at runtime. A key not in the exported configuration (e.g. `FORAGE_DS1_JDBC_TRANSACTION_ENABLED=true`, a new datasource name or `properties.*` driver key) set only at runtime by `FORAGE_*` / `-Dforage.*` is ignored; the app logs a warning at startup naming such keys. The same holds for a key the export decided on (`forage.jms.kind`, `forage.jms.pool.enabled`): a runtime value other than the exported one is not applied, and the app names the key in a warning. `forage-*.properties` files are not read at runtime: a module file mounted in the working directory, `FORAGE_CONFIG_DIR` or `~/.forage` after the export is ignored (the export adds a small `ForageConfigFileWarning` bean that logs these warnings at startup naming such a file); set the keys as `FORAGE_*` or in `config/application.properties` instead, or export with the off switch.
 
 ---
 

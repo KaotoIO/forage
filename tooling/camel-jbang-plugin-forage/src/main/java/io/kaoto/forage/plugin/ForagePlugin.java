@@ -1,7 +1,9 @@
 package io.kaoto.forage.plugin;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -167,6 +169,22 @@ public class ForagePlugin implements Plugin {
     }
 
     /**
+     * The files with their wildcards expanded. Camel expands a wildcard the shell did not, such as a quoted
+     * {@code 'app/*'}, itself (CAMEL-26930), but only once the command runs or exports: after camel forage run and
+     * camel forage export resolve the configuration directory from the files.
+     */
+    private static List<String> expandWildcards(List<String> files) {
+        List<String> expanded = new ArrayList<>(files);
+        try {
+            org.apache.camel.dsl.jbang.run.common.ExportHelper.expandWildcards(expanded);
+            return expanded;
+        } catch (IOException e) {
+            // a wildcard that matches nothing: the command reports it
+            return files;
+        }
+    }
+
+    /**
      * Derives the configuration directory from the file arguments, mirroring
      * how Camel's {@code Run} resolves its base directory.
      *
@@ -188,6 +206,7 @@ public class ForagePlugin implements Plugin {
         if (files == null || files.isEmpty()) {
             return;
         }
+        files = expandWildcards(files);
 
         Path configDir = null;
 

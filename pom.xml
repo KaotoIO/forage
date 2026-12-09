@@ -22,9 +22,9 @@
         <aws-sdk.version>2.57.11</aws-sdk.version>
         <azure.identity.version>1.18.4</azure.identity.version>
         <azure.messaging.eventhubs.version>5.21.4</azure.messaging.eventhubs.version>
-        <camel-quarkus.version>3.40.1</camel-quarkus.version>
+        <camel-quarkus.version>4.0.0</camel-quarkus.version>
         <cxf.version>4.2.4</cxf.version>
-        <quarkiverse-cxf.version>3.40.3</quarkiverse-cxf.version>
+        <quarkiverse-cxf.version>4.0.0</quarkiverse-cxf.version>
         <wiremock.version>3.13.2</wiremock.version>
         <commons-io.version>2.22.0</commons-io.version>
         <citrus.version>5.0.2</citrus.version>
@@ -62,9 +62,9 @@
         <pooled-jms.version>3.2.6</pooled-jms.version>
         <postgresql.version>42.7.14</postgresql.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <quarkus.version>3.40.2</quarkus.version>
-        <quarkus-artemis-jms.version>3.14.3</quarkus-artemis-jms.version>
-        <quarkus-pooled-jms.version>2.13.0</quarkus-pooled-jms.version>
+        <quarkus.version>4.0.1</quarkus.version>
+        <quarkus-artemis-jms.version>4.0.0.CR1</quarkus-artemis-jms.version>
+        <quarkus-pooled-jms.version>3.0.0</quarkus-pooled-jms.version>
         <slf4j.version>2.0.18</slf4j.version>
         <smallrye.version>4.0.0</smallrye.version>
         <spotless.version>3.10.0</spotless.version>

@@ -22,7 +22,7 @@ micro-to-micro against Apache Camel on the current-LTS line (`1.6.0` ↔ Camel `
 |--------|--------|---------|--------|
 | `main` | Current Camel LTS | `1.6.x` | Follows the current Camel LTS release (currently 4.22.x). Active, primary branch — micro bumps (`1.6.0` → `1.6.1` → ...) for each release. |
 | `camel-4.18.x` | Previous Camel LTS | `1.4.x` | Maintenance branch for the previous LTS line (Camel 4.18.x), branched from `main` when Camel 4.22 became LTS. Micro bumps (`1.4.1` → `1.4.2` → ...) as needed. |
-| `camel-latest` | Latest (non-LTS) Camel | `1.7.x` | Follows the latest non-LTS Camel release (currently 4.24.x), rebased from `main` when Camel 4.23 shipped. The Quarkus runtime stays on the newest released Camel Quarkus (3.40.x, Camel 4.22.x) until Camel Quarkus ships a release built on the latest Camel. |
+| `camel-latest` | Latest (non-LTS) Camel | `1.7.x` | Follows the latest non-LTS Camel release (currently 4.24.x), rebased from `main` when Camel 4.23 shipped. The Quarkus runtime follows the newest released Camel Quarkus (currently 4.0.x: Camel 4.24.x, Quarkus 4); when Camel Quarkus has no release on the latest Camel yet, it stays on the newest one until it does. |
 
 When a new Camel LTS lands, the current `main` line becomes the new `camel-N.M.x`
 maintenance branch (via a fresh branch off `main`, not a rename), `main` is upgraded

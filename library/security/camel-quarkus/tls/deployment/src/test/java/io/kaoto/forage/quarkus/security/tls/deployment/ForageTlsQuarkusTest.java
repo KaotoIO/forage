@@ -5,7 +5,7 @@ import jakarta.inject.Inject;
 import org.apache.camel.CamelContext;
 import org.apache.camel.support.jsse.SSLContextParameters;
 import io.kaoto.forage.security.tls.TlsBeanFactory;
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ForageTlsQuarkusTest {
 
     @RegisterExtension
-    static final QuarkusUnitTest TEST = new QuarkusUnitTest()
+    static final QuarkusExtensionTest TEST = new QuarkusExtensionTest()
             .withEmptyApplication()
             .overrideConfigKey("forage.partner.tls.truststore.path", "classpath:forage-test-truststore.p12")
             .overrideConfigKey("forage.partner.tls.truststore.password", "changeit")

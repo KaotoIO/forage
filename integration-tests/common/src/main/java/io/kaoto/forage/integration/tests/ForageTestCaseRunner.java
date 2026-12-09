@@ -93,7 +93,7 @@ public class ForageTestCaseRunner extends DefaultTestCaseRunner {
     }
 
     private <T extends TestAction> void initializeTestAction(CamelIntegrationRunCustomizedActionBuilder<?, ?> builder) {
-        builder.withSystemProperty("camel.jbang.quarkusVersion", ExportHelper.getQuarkusVersion());
+        builder.withSystemProperty("camel.jbang.quarkusVersion", ExportHelper.getQuarkusPlatformVersion());
         String runtime = System.getProperty(
                 IntegrationTestSetupExtension.RUNTIME_PROPERTY,
                 System.getenv(IntegrationTestSetupExtension.RUNTIME_PROPERTY));

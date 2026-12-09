@@ -38,6 +38,19 @@ public final class ExportHelper {
     }
 
     /**
+     * Gets the Quarkus Platform version from the versions.properties file (populated at build time): the Platform
+     * release that includes the Camel Quarkus version Forage is built with, for {@code camel.jbang.quarkusVersion}.
+     *
+     * @return the Quarkus Platform version
+     */
+    public static String getQuarkusPlatformVersion() {
+        return getString(
+                "quarkus.platform.version",
+                ResourceType.VERSIONS,
+                "Could not determine quarkus platform version from properties file.");
+    }
+
+    /**
      * Gets the camel version from the versions.properties file. (which is populated during buildtime)
      *
      * @return the camel version

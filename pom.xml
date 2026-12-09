@@ -63,6 +63,9 @@
         <postgresql.version>42.7.14</postgresql.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <quarkus.version>4.0.1</quarkus.version>
+        <!-- The Quarkus Platform release with Camel Quarkus ${camel-quarkus.version}: the version the Camel CLI exports
+             Quarkus projects with (camel.jbang.quarkusVersion). It can differ from quarkus.version, e.g. 3.40.1.2 -->
+        <quarkus.platform.version>4.0.2</quarkus.platform.version>
         <quarkus-artemis-jms.version>4.0.0.CR1</quarkus-artemis-jms.version>
         <quarkus-pooled-jms.version>3.0.0</quarkus-pooled-jms.version>
         <slf4j.version>2.0.18</slf4j.version>

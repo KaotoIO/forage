@@ -11,8 +11,8 @@
     <name>Forage :: Library :: Security :: Integration Tests</name>
 
     <properties>
-        <!-- Aligned with Camel Quarkus 3.40 -->
-        <keycloak.container.image>quay.io/keycloak/keycloak:26.7.4</keycloak.container.image>
+        <!-- Aligned with Camel Quarkus 4.0 -->
+        <keycloak.container.image>quay.io/keycloak/keycloak:26.8.2</keycloak.container.image>
     </properties>
 
     <dependencies>

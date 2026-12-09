@@ -197,7 +197,7 @@ public class ForagePlugin implements Plugin {
     }
 
     private void beforeRun(KameletMain main, List<String> files) {
-                CamelCompatibility.warnIfIncompatible();
+        CamelCompatibility.warnIfIncompatible();
         runStarted();
         resolveConfigDir(files);
         propagateProfile(main);

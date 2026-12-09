@@ -90,6 +90,13 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- the smallrye-config of Quarkus (3.x), not the 4.x of Camel: the tests compare the export with how Quarkus reads it -->
+        <dependency>
+            <groupId>io.smallrye.config</groupId>
+            <artifactId>smallrye-config</artifactId>
+            <version>3.17.2</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

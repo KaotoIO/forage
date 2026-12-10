@@ -46,10 +46,10 @@ theme:
 extra:
   forage_version: "1.6.3"
   forage_previous_lts_version: "1.4.3"
-  forage_latest_version: "1.7.0"
+  forage_latest_version: "1.7.1"
   camel_lts_version: "4.22.3"
   camel_previous_lts_version: "4.18.6"
-  camel_latest_version: "4.23.0"
+  camel_latest_version: "4.24.0"
 
 extra_css:
   - stylesheets/extra.css

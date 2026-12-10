@@ -18,8 +18,8 @@ The Route Policy factory and its policies (flip, schedule) are in the Forage cat
 
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
-| `java` | 17+ | `java -version` |
-| `camel` (JBang) | 4.16+ | `camel version` |
+| `java` | 21+ | `java -version` |
+| `camel` (JBang) | 4.24.x | `camel version` |
 | Forage plugin | — | `camel plugin list` |
 
 No Docker is required. All tests use Camel timer routes and log output verification.

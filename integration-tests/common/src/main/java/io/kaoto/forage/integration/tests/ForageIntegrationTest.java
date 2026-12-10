@@ -72,10 +72,9 @@ public interface ForageIntegrationTest extends TestActionSupport {
     default void registerIntegrationCleanup(
             ForageTestCaseRunner runner, String integrationName, Consumer<AutoCloseable> afterAll) {
         runner.run((TestAction) context -> {
-            Object pidValue = context.getVariables().get(integrationName + ":pid");
-            if (pidValue != null) {
-                long pid = Long.parseLong(pidValue.toString());
-                afterAll.accept(() -> IntegrationTestSetupExtension.destroyProcess(integrationName, pid));
+            ProcessHandle process = IntegrationTestSetupExtension.launchedProcess(context, integrationName);
+            if (process != null) {
+                afterAll.accept(() -> IntegrationTestSetupExtension.destroyProcessTree(integrationName, process));
             }
         });
     }

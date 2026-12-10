@@ -12,8 +12,8 @@ This plan covers valid properties, typo detection, strict vs. non-strict behavio
 
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
-| `java` | 17+ | `java -version` |
-| `camel` (JBang) | 4.16+ | `camel version` |
+| `java` | 21+ | `java -version` |
+| `camel` (JBang) | 4.24.x | `camel version` |
 
 If Camel JBang is not installed:
 ```bash
@@ -59,14 +59,14 @@ else
 fi
 ```
 
-### Test 0.2: Verify Java version is 17+
+### Test 0.2: Verify Java version is 21+
 
 ```bash
 JAVA_VERSION=$(java -version 2>&1 | head -1 | sed 's/.*"\([0-9]*\).*/\1/')
-if [ "${JAVA_VERSION}" -ge 17 ]; then
-  echo "PASS: Java version ${JAVA_VERSION} >= 17"
+if [ "${JAVA_VERSION}" -ge 21 ]; then
+  echo "PASS: Java version ${JAVA_VERSION} >= 21"
 else
-  echo "FAIL: Java version ${JAVA_VERSION} < 17"
+  echo "FAIL: Java version ${JAVA_VERSION} < 21"
   exit 1
 fi
 ```
@@ -447,7 +447,7 @@ echo "PASS: all temporary directories cleaned up in earlier phases"
 | Phase | Test ID | Test Name | Priority |
 |-------|---------|-----------|----------|
 | 0 | 0.1 | Verify required tools | Critical |
-| 0 | 0.2 | Verify Java version >= 17 | Critical |
+| 0 | 0.2 | Verify Java version >= 21 | Critical |
 | 1 | 1.1 | Create project with valid properties | Critical |
 | 1 | 1.2 | Run with --strict and valid properties | Critical |
 | 1 | 1.3 | Verify no validation warnings | High |

@@ -10,8 +10,8 @@ Users write a `forage-connectionfactory.properties` file with `forage.jms.*` set
 
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
-| `java` | 17+ | `java -version` |
-| `camel` (JBang) | 4.16+ | `camel version` |
+| `java` | 21+ | `java -version` |
+| `camel` (JBang) | 4.24.x | `camel version` |
 | `docker` or `podman` | any | `docker --version` or `podman --version` |
 
 ## Environment Variables

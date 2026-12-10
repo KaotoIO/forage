@@ -2,7 +2,6 @@ package io.kaoto.forage.plugin;
 
 import org.apache.camel.dsl.jbang.core.commands.CamelJBangMain;
 import org.apache.camel.dsl.jbang.core.commands.Run;
-import picocli.CommandLine;
 
 /**
  * Forage run command with property validation.
@@ -15,15 +14,20 @@ import picocli.CommandLine;
  * command, where the Forage plugin hooks in via {@link ForagePlugin#getRunCustomizer()}).
  * Both paths use the same configuration directory resolution logic.
  *
+ * <p>The options of the command are those of {@code Run} and {@code --strict} and {@code --skip-validation}, which
+ * {@link ForageRunMetadata} declares: aesh would otherwise use the metadata that Camel generates for {@code Run}.
+ *
  * @since 1.0
  */
 public class ForageRun extends Run {
 
-    @CommandLine.Mixin
-    private PropertyValidationMixin validation;
+    // set by the options that ForageRunMetadata declares
+    final PropertyValidationMixin validation = new PropertyValidationMixin();
+
+    public ForageRun() {}
 
     public ForageRun(CamelJBangMain main) {
-        super(main);
+        setCamelMain(main);
     }
 
     @Override

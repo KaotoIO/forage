@@ -79,17 +79,15 @@ public class ForageCmdSendAction extends AbstractTestAction {
     }
 
     /**
-     * Resolves the PID of the integration's process that is both {@code Running} and fully ready
-     * ({@code 1/1}), retrying until it appears. Leftover {@code Terminated} launcher entries with
+     * Resolves the PID of the integration's process that is both {@code Running} and ready, retrying
+     * until it appears. Leftover {@code Terminated} launcher entries with
      * the same name are ignored.
      */
     private long waitForRunningPid(String name) {
         long deadline = System.currentTimeMillis() + READY_TIMEOUT_MILLIS;
         while (true) {
             for (Map<String, String> row : CamelCli.camel().getAll()) {
-                if (name.equals(row.get("name"))
-                        && "Running".equals(row.get("status"))
-                        && "1/1".equals(row.get("ready"))) {
+                if (name.equals(row.get("name")) && "Running".equals(row.get("status")) && isReady(row.get("ready"))) {
                     return Long.parseLong(row.get("pid"));
                 }
             }
@@ -104,6 +102,14 @@ public class ForageCmdSendAction extends AbstractTestAction {
                 throw new CitrusRuntimeException("Interrupted while waiting for integration '%s'".formatted(name), e);
             }
         }
+    }
+
+    /**
+     * Whether the integration is ready: {@code camel ps} shows {@code 1/1}, and since Camel 4.24 (CAMEL-25394)
+     * {@code camel ps --json}, which Citrus reads first, gives {@code true}.
+     */
+    private static boolean isReady(String ready) {
+        return "1/1".equals(ready) || "true".equals(ready);
     }
 
     public static final class Builder extends AbstractTestActionBuilder<ForageCmdSendAction, Builder> {

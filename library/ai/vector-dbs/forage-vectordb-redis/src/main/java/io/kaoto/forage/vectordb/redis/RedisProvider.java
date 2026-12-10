@@ -11,7 +11,7 @@ import dev.langchain4j.community.store.embedding.redis.RedisEmbeddingStore;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import redis.clients.jedis.DefaultJedisClientConfig;
-import redis.clients.jedis.HostAndPort;
+import redis.clients.jedis.RedisClient;
 import redis.clients.jedis.UnifiedJedis;
 
 /**
@@ -119,7 +119,10 @@ public class RedisProvider implements EmbeddingStoreProvider {
             jedisClientConfigBuilder.password(password);
         }
 
-        unifiedJedis = new UnifiedJedis(new HostAndPort(host, port), jedisClientConfigBuilder.build());
+        unifiedJedis = RedisClient.builder()
+                .hostAndPort(host, port)
+                .clientConfig(jedisClientConfigBuilder.build())
+                .build();
         return unifiedJedis;
     }
 }

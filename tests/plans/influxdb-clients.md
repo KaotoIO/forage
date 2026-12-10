@@ -6,7 +6,7 @@ Verify both clients using real databases, then repeat with exported runtimes.
 
 | Tool | Version | Check |
 |------|---------|-------|
-| Java | 17+ | `java -version` |
+| Java | 21+ | `java -version` |
 | Camel JBang | Matching Forage's Camel version | `camel version` |
 | Docker or Podman | Any supported version | `docker --version` / `podman --version` |
 | curl | Any | `curl --version` |

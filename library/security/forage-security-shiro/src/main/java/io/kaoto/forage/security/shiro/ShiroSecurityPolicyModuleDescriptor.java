@@ -21,7 +21,8 @@ public class ShiroSecurityPolicyModuleDescriptor extends SecurityPolicyModuleDes
 
     /** Why the Quarkus export keeps this module on {@code forage.*}. Read by the catalog build. */
     public String quarkusUnsupportedReason() {
-        return "no extension creates the ShiroSecurityPolicy from config";
+        return "its security policy factory also serves Spring Security, which needs a Spring AuthenticationManager, so the"
+                + " export does not translate that factory yet; Forage creates the policy at runtime, as without the export";
     }
 
     @Override

@@ -142,7 +142,7 @@ public class ForageJdbcProcessor {
                 .forEach(m -> {
                     try {
                         Object value = m.invoke(config);
-                        if (value != null && isNotBlank(value.toString())) {
+                        if (value != null && !Boolean.FALSE.equals(value) && isNotBlank(value.toString())) {
                             LOG.warn(warnMsg.formatted(m.getName()));
                         }
                     } catch (Exception e) {

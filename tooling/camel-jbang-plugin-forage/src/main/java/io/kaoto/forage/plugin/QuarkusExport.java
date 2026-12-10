@@ -110,7 +110,16 @@ final class QuarkusExport {
         // read as Quarkus reads it: UTF-8, a malformed byte replaced. Camel 4.24 writes it as ISO-8859-1, keeping the
         // bytes of the project file, and writes as one byte a character up to 0xff that the project file escaped
         Properties existing = read(application, StandardCharsets.UTF_8);
-        Result result = translate(resources, existing, allowed);
+        // the Forage Quarkus runtime reads it as ISO-8859-1: a key it reads otherwise keeps its module on Forage
+        Properties forage = read(application, StandardCharsets.ISO_8859_1);
+        Set<String> misread = new TreeSet<>();
+        forage.stringPropertyNames().stream()
+                .filter(key -> !forage.getProperty(key).equals(existing.getProperty(key)))
+                .forEach(misread::add);
+        existing.stringPropertyNames().stream()
+                .filter(key -> !existing.getProperty(key).equals(forage.getProperty(key)))
+                .forEach(misread::add);
+        Result result = translate(resources, existing, allowed, misread);
         Properties added = new Properties();
         result.properties().forEach((key, value) -> {
             if (!existing.containsKey(key)) {
@@ -138,7 +147,7 @@ final class QuarkusExport {
     }
 
     static Result translate(Path resources, Properties application) throws IOException {
-        return translate(resources, application, null);
+        return translate(resources, application, null, Set.of());
     }
 
     /** Reads {@code application.properties} of {@code dir} and returns the modules it translates. */
@@ -147,7 +156,8 @@ final class QuarkusExport {
                 .modules();
     }
 
-    private static Result translate(Path resources, Properties application, Set<String> allowed) throws IOException {
+    private static Result translate(Path resources, Properties application, Set<String> allowed, Set<String> misread)
+            throws IOException {
         ForageCatalogReader catalog = ForageCatalogReader.getInstance();
         Result result = new Result(
                 new TreeMap<>(), new TreeSet<>(), new TreeSet<>(), new TreeSet<>(), new TreeMap<>(), new ArrayList<>());
@@ -168,11 +178,16 @@ final class QuarkusExport {
             for (String file : files) {
                 if (reason == null) {
                     reason = collect(
-                            module, file, read(resources.resolve(file), StandardCharsets.ISO_8859_1), configs, origins);
+                            module,
+                            file,
+                            read(resources.resolve(file), StandardCharsets.ISO_8859_1),
+                            configs,
+                            origins,
+                            Set.of());
                 }
             }
             if (reason == null) {
-                reason = collect(module, APPLICATION, application, configs, origins);
+                reason = collect(module, APPLICATION, application, configs, origins, misread);
             }
             if (configs.isEmpty()) {
                 continue;
@@ -244,7 +259,8 @@ final class QuarkusExport {
             String file,
             Properties source,
             Map<String, Map<String, String>> configs,
-            Map<String, String> origins) {
+            Map<String, String> origins,
+            Set<String> misread) {
         Pattern named = Pattern.compile(ConfigHelper.getNamedPropertyRegexp(module));
         Pattern unnamed = Pattern.compile(ConfigHelper.getDefaultPropertyRegexp(module));
         for (String key : source.stringPropertyNames()) {
@@ -256,6 +272,9 @@ final class QuarkusExport {
             }
             if (!plain.equals(key)) {
                 return "profile-specific values";
+            }
+            if (misread.contains(key)) {
+                return key + " is read otherwise by Quarkus (UTF-8) and Forage (ISO-8859-1) in " + file;
             }
             String earlier = configs.computeIfAbsent(name, n -> new TreeMap<>()).put(key, source.getProperty(key));
             if (earlier != null && !earlier.equals(source.getProperty(key))) {
@@ -386,7 +405,7 @@ final class QuarkusExport {
             for (Path profileFile : files.filter(f -> f.getFileName().toString().startsWith("application-"))
                     .toList()) {
                 Map<String, Map<String, String>> configs = new TreeMap<>();
-                collect(module, "", read(profileFile, StandardCharsets.ISO_8859_1), configs, new TreeMap<>());
+                collect(module, "", read(profileFile, StandardCharsets.ISO_8859_1), configs, new TreeMap<>(), Set.of());
                 if (!configs.isEmpty()) {
                     return "profile-specific values in " + profileFile.getFileName();
                 }

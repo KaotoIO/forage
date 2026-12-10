@@ -302,6 +302,48 @@ class QuarkusExportTest {
         assertThat(QuarkusExport.export(resources).modules()).containsExactly("jdbc");
     }
 
+    /**
+     * A Forage value of application.properties that Quarkus (UTF-8) and the Forage Quarkus runtime (ISO-8859-1) read
+     * otherwise keeps its module on Forage, such as a character Camel 4.24 wrote as one byte.
+     */
+    @Test
+    void keepsModuleOnForageForAValueReadOtherwise() throws IOException {
+        Files.writeString(resources.resolve(JDBC_FILE), DS1.replace("forage.ds1.jdbc.password=secret\n", ""));
+        Files.writeString(
+                resources.resolve("application.properties"),
+                "forage.ds1.jdbc.password=caf\u00e9\n",
+                StandardCharsets.ISO_8859_1);
+
+        QuarkusExport.Result result = QuarkusExport.export(resources);
+
+        assertThat(result.modules()).isEmpty();
+        assertThat(result.notes())
+                .singleElement()
+                .asString()
+                .contains("forage.ds1.jdbc.password is read otherwise by Quarkus (UTF-8) and Forage (ISO-8859-1)");
+    }
+
+    /**
+     * A Quarkus key of the project the export copies to the quoted datasource name: Quarkus reads the copy as it reads
+     * the key that Camel 4.24 exported, also when Camel wrote a character of it as one byte.
+     */
+    @Test
+    void copiesAQuarkusValueAsQuarkusReadsTheExportedKey() throws IOException {
+        Files.writeString(project.resolve(JDBC_FILE), DS1);
+        Files.writeString(project.resolve("application.properties"), "quarkus.datasource.ds1.username=caf\\u00e9\n");
+        camelExport();
+        assertThat(Files.readAllBytes(resources.resolve("application.properties")))
+                .containsSequence((byte) 'f', (byte) 0xe9, (byte) '\n');
+
+        assertThat(QuarkusExport.export(resources).modules()).containsExactly("jdbc");
+
+        SmallRyeConfig quarkus = quarkus(resources, Map.of(), Map.of());
+        assertThat(quarkus.getConfigValue("quarkus.datasource.\"ds1\".username").getValue())
+                .isEqualTo(quarkus.getConfigValue("quarkus.datasource.ds1.username")
+                        .getValue())
+                .isEqualTo("caf\ufffd");
+    }
+
     /** An export translates the resources of the build directory it gives, not those of the default work directory. */
     @Test
     void translatesTheResourcesOfTheExportBuildDirectory() throws Exception {
@@ -1048,7 +1090,9 @@ class QuarkusExportTest {
             throws IOException {
         return new SmallRyeConfigBuilder()
                 .addDefaultInterceptors()
-                .withSources(new PropertiesConfigSource(read(exported.resolve("application.properties")), "app", 250))
+                // read as Quarkus reads it: UTF-8, a malformed byte replaced
+                .withSources(new PropertiesConfigSource(
+                        exported.resolve("application.properties").toUri().toURL(), 250))
                 .withSources(new EnvConfigSource(env, 300))
                 .withSources(new PropertiesConfigSource(sys, "sys", 400))
                 .build();

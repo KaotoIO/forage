@@ -22,6 +22,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import org.apache.camel.dsl.jbang.run.common.PluginExporter;
+import org.apache.camel.dsl.jbang.run.common.Printer;
 import io.kaoto.forage.catalog.reader.ForageCatalogReader;
 import io.kaoto.forage.core.common.ForageModuleDescriptor;
 import io.kaoto.forage.core.common.RuntimeType;
@@ -165,6 +167,7 @@ class QuarkusExportTest {
                 "forage.ds1.jdbc.password=a}b | cannot be written as a Quarkus expression",
                 "forage.ds1.jdbc.password=:secret | cannot be written as a Quarkus expression",
                 "forage.ds1.jdbc.properties.a\\:b=1 | cannot be written as a Quarkus expression",
+                "forage.ds1.jdbc.properties.a\\\\b=1 | cannot be written as a Quarkus expression",
                 "%prod.forage.ds1.jdbc.url=jdbc:postgresql://prod/db | profile-specific",
                 "forage.jdbc.url=jdbc:postgresql://localhost/db | default and named",
                 "forage.ds1.jdbc.pool.idle.validation.timeout.minutes=9 | has no Quarkus",
@@ -284,6 +287,31 @@ class QuarkusExportTest {
         Files.writeString(resources.resolve("forage-jms-artemis.properties"), "forage.jms.artemis.call.timeout=1\n");
 
         assertStaysForage(null, "forage.jms.artemis.call.timeout has no Quarkus equivalent");
+    }
+
+    /**
+     * Camel 4.24 writes the exported application.properties as ISO-8859-1: a character up to 0xff that the project file
+     * escaped is one byte, not UTF-8. It does not stop the translation.
+     */
+    @Test
+    void translatesWithALatin1ByteInTheExportedApplicationProperties() throws IOException {
+        Files.writeString(resources.resolve(JDBC_FILE), DS1);
+        Files.writeString(
+                resources.resolve("application.properties"), "app.label=caf\u00e9\n", StandardCharsets.ISO_8859_1);
+
+        assertThat(QuarkusExport.export(resources).modules()).containsExactly("jdbc");
+    }
+
+    /** An export translates the resources of the build directory it gives, not those of the default work directory. */
+    @Test
+    void translatesTheResourcesOfTheExportBuildDirectory() throws Exception {
+        Files.writeString(resources.resolve(JDBC_FILE), DS1);
+        PluginExporter exporter = new ForagePlugin().getExporter().orElseThrow();
+
+        exporter.addSourceFiles(build, null, new Printer.SystemOutPrinter());
+        exporter.getDependencies(org.apache.camel.dsl.jbang.run.common.RuntimeType.quarkus);
+
+        assertThat(read(resources.resolve("application.properties"))).containsKey("quarkus.datasource.\"ds1\".db-kind");
     }
 
     /** A value of application.properties: Quarkus reads it as in its Forage key, as the Forage Quarkus runtime does. */
@@ -1071,8 +1099,8 @@ class QuarkusExportTest {
     }
 
     /**
-     * What Camel JBang 4.22 exports: the project application.properties as read, without blank values, written as UTF-8
-     * without escaping. The module files are copied as they are.
+     * What Camel JBang 4.24 exports: the project application.properties as read (ISO-8859-1), without blank values,
+     * each written as a properties file line, as ISO-8859-1. The module files are copied as they are.
      */
     private void camelExport() throws IOException {
         Properties exported = new Properties();
@@ -1082,11 +1110,10 @@ class QuarkusExportTest {
         StringBuilder content = new StringBuilder();
         exported.stringPropertyNames().stream()
                 .filter(key -> !exported.getProperty(key).isBlank())
-                .forEach(key -> content.append(key)
-                        .append('=')
-                        .append(exported.getProperty(key))
+                .forEach(key -> content.append(org.apache.camel.dsl.jbang.run.common.ExportHelper.propertyLine(
+                                key, exported.getProperty(key)))
                         .append('\n'));
-        Files.writeString(resources.resolve("application.properties"), content.toString(), StandardCharsets.UTF_8);
+        Files.writeString(resources.resolve("application.properties"), content.toString(), StandardCharsets.ISO_8859_1);
         try (Stream<Path> files = Files.list(project)) {
             for (Path file : files.filter(f -> f.getFileName().toString().startsWith("forage-"))
                     .toList()) {

@@ -3,6 +3,7 @@ package io.kaoto.forage.plugin;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -106,6 +107,8 @@ final class QuarkusExport {
     /** As {@link #export(Path)}, translating only the {@code allowed} modules ({@code null}: all). */
     static Result export(Path resources, Set<String> allowed) throws IOException {
         Path application = resources.resolve("application.properties");
+        // read as Quarkus reads it: UTF-8, a malformed byte replaced. Camel 4.24 writes it as ISO-8859-1, keeping the
+        // bytes of the project file, and writes as one byte a character up to 0xff that the project file escaped
         Properties existing = read(application, StandardCharsets.UTF_8);
         Result result = translate(resources, existing, allowed);
         Properties added = new Properties();
@@ -311,6 +314,8 @@ final class QuarkusExport {
             // expands ${...} and {{...}} itself
             if ((entry.getKey() + entry.getValue()).matches("(?s).*[{}].*")
                     || entry.getKey().contains(":")
+                    // Quarkus 4 takes a backslash in the key of an expression as an escape
+                    || entry.getKey().contains("\\")
                     || entry.getValue().startsWith(":")) {
                 return entry.getKey() + " cannot be written as a Quarkus expression";
             }
@@ -564,7 +569,8 @@ final class QuarkusExport {
     private static Properties read(Path file, Charset charset) throws IOException {
         Properties properties = new Properties();
         if (Files.isRegularFile(file)) {
-            try (Reader reader = Files.newBufferedReader(file, charset)) {
+            // InputStreamReader replaces a malformed byte, as Quarkus reads the file
+            try (Reader reader = new InputStreamReader(Files.newInputStream(file), charset)) {
                 properties.load(reader);
             }
         }

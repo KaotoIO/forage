@@ -73,12 +73,16 @@ public class ForagePlugin implements Plugin {
     @Override
     public Optional<PluginExporter> getExporter() {
         return Optional.of(new PluginExporter() {
+            // the build directory of the export, given before its dependencies are asked (none in a run)
+            private Path buildDir;
+
             @Override
             public Set<String> getDependencies(org.apache.camel.dsl.jbang.run.common.RuntimeType runtimeType) {
                 CamelCompatibility.warnIfIncompatible();
-                return dependencies(
-                        RuntimeType.fromValue(runtimeType.name()),
-                        CommandLineHelper.getWorkDir().resolve("work/src/main/resources"));
+                Path build = buildDir != null
+                        ? buildDir
+                        : CommandLineHelper.getWorkDir().resolve("work");
+                return dependencies(RuntimeType.fromValue(runtimeType.name()), build.resolve("src/main/resources"));
             }
 
             @Override
@@ -88,6 +92,7 @@ public class ForagePlugin implements Plugin {
 
             @Override
             public void addSourceFiles(Path buildDir, String packageName, Printer printer) {
+                this.buildDir = buildDir;
                 // the startup warning of a Quarkus export is written with its translation (getDependencies)
                 if (packageName != null) {
                     System.setProperty(EXPORT_PACKAGE, packageName);

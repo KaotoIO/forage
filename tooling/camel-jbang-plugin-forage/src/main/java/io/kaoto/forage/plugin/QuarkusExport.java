@@ -407,11 +407,13 @@ final class QuarkusExport {
     }
 
     /**
-     * {@code FORAGE_<KEY>}, then {@code forage.<key>}, then the exported value: the order Forage reads them. Quarkus
-     * expands the value as it expands the value the Forage Quarkus runtime translates ({@code $$} is a {@code $}).
+     * {@code FORAGE_<KEY>}, then {@code forage.<key>}, then the exported value: the order Forage reads them. The value
+     * the Forage Quarkus runtime translates has no expression (a value with { or } stays on Forage), so Quarkus 4 reads
+     * it as is; in an expression it takes a backslash as an escape, so the exported value escapes \ and $.
      */
     private static String expression(String forageKey, String value) {
-        return "${" + forageKey.replace('.', '_').toUpperCase(Locale.ROOT) + ":${" + forageKey + ":" + value + "}}";
+        String literal = value.replace("\\", "\\\\").replace("$", "\\$");
+        return "${" + forageKey.replace('.', '_').toUpperCase(Locale.ROOT) + ":${" + forageKey + ":" + literal + "}}";
     }
 
     /**

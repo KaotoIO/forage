@@ -220,13 +220,13 @@ class QuarkusExportTest {
     }
 
     /**
-     * What the exported app of {@code camel export} without translation reads for a module file value (checked with a
-     * real exported Quarkus app): the Forage Quarkus runtime hands the value to Quarkus, which expands it.
+     * What the exported app of {@code camel export} without translation reads for a module file value: the Forage
+     * Quarkus runtime hands the value to Quarkus, and Quarkus 4 reads a value without an expression as is.
      */
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
-            value = {"pa$$word | pa$word", "\\$x | $x", "$ | $", "a$b | a$b"})
+            value = {"pa$$word | pa$$word", "\\$x | $x", "$ | $", "a$b | a$b", "a\\\\b | a\\b"})
     void readsAModuleFileValueAsTheForageQuarkusRuntime(String value, String read) throws IOException {
         Files.writeString(resources.resolve(JDBC_FILE), DS1.replace("=secret", "=" + value));
 
@@ -296,7 +296,7 @@ class QuarkusExportTest {
         SmallRyeConfig quarkus = quarkus(resources, Map.of(), Map.of());
         assertThat(quarkus.getConfigValue("quarkus.datasource.\"ds1\".password").getValue())
                 .isEqualTo(quarkus.getConfigValue("forage.ds1.jdbc.password").getValue())
-                .isEqualTo("pa$word");
+                .isEqualTo("pa$$word");
     }
 
     /** A datasource name with a dash: a quoted Quarkus name, overridden by the FORAGE_* name Forage reads. */

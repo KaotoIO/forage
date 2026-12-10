@@ -59,6 +59,8 @@ public class ForageCxfEndpoint extends CxfEndpoint {
                     getCamelContext()
                             .getPropertiesComponent()
                             .resolveProperty(PLATFORM_HTTP_PATH_PROPERTY)
+                            // as the transport normalizes it: a blank path is the root
+                            .map(path -> path.isBlank() ? "" : path.trim())
                             .orElse(PLATFORM_HTTP_DEFAULT_PATH),
                     RuntimeType.MAIN);
         }

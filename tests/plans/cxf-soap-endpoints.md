@@ -18,7 +18,7 @@ This plan covers:
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
 | `java` | 21+ | `java -version` |
-| `camel` (JBang) | 4.16+ | `camel version` |
+| `camel` (JBang) | 4.24.x | `camel version` |
 | `curl` | any | `curl --version` |
 | `grep` | any | `grep --version` |
 

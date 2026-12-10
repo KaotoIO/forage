@@ -13,7 +13,7 @@ This plan covers valid properties, typo detection, strict vs. non-strict behavio
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
 | `java` | 21+ | `java -version` |
-| `camel` (JBang) | 4.16+ | `camel version` |
+| `camel` (JBang) | 4.24.x | `camel version` |
 
 If Camel JBang is not installed:
 ```bash

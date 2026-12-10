@@ -13,7 +13,7 @@ Each phase creates a self-contained project in a temp directory, runs it as a ba
 | Tool | Minimum version | Verify command |
 |------|-----------------|----------------|
 | `java` | 21+ | `java -version` |
-| `camel` (JBang) | 4.16+ | `camel version` |
+| `camel` (JBang) | 4.24.x | `camel version` |
 | `docker` or `podman` | any | `docker --version` or `podman --version` |
 
 If Camel JBang is not installed, see [common/forage-run.md](common/forage-run.md).

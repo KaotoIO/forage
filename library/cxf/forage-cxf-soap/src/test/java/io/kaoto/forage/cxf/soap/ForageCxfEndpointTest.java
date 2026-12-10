@@ -38,6 +38,30 @@ class ForageCxfEndpointTest {
     }
 
     @Test
+    void camelCxfPathIsTrimmedAsTheTransportDoes() throws Exception {
+        try (DefaultCamelContext context = new DefaultCamelContext()) {
+            context.getRegistry().bind(ForageCxfEndpoint.PLATFORM_HTTP_TRANSPORT, new Object());
+            context.getPropertiesComponent()
+                    .addInitialProperty(ForageCxfEndpoint.PLATFORM_HTTP_PATH_PROPERTY, " /soap/ ");
+
+            assertThat(adaptedAddress(context, "http://localhost:8080/soap/hello"))
+                    .isEqualTo("/hello");
+        }
+    }
+
+    @Test
+    void blankCamelCxfPathIsTheRoot() throws Exception {
+        try (DefaultCamelContext context = new DefaultCamelContext()) {
+            context.getRegistry().bind(ForageCxfEndpoint.PLATFORM_HTTP_TRANSPORT, new Object());
+            context.getPropertiesComponent()
+                    .addInitialProperty(ForageCxfEndpoint.PLATFORM_HTTP_PATH_PROPERTY, " \u2003 ");
+
+            assertThat(adaptedAddress(context, "http://localhost:8080/%E2%80%83/hello"))
+                    .isEqualTo("/\u2003/hello");
+        }
+    }
+
+    @Test
     void absoluteAddressIsKeptWithoutThePlatformHttpServer() throws Exception {
         try (DefaultCamelContext context = new DefaultCamelContext()) {
             assertThat(adaptedAddress(context, "http://localhost:8080/services/hello"))

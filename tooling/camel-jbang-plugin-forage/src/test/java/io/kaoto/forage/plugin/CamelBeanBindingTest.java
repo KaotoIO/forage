@@ -143,9 +143,9 @@ class CamelBeanBindingTest {
         }
         Files.writeString(
                 resources.resolve("forage-security-tls.properties"),
-                "forage.orders.tls.keystore.path=file:" + store + "\n"
+                "forage.orders.tls.keystore.path=" + store.toUri() + "\n"
                         + "forage.orders.tls.keystore.password=123456\n"
-                        + "forage.orders.tls.truststore.path=file:" + store + "\n"
+                        + "forage.orders.tls.truststore.path=" + store.toUri() + "\n"
                         + "forage.orders.tls.truststore.password=123456\n"
                         + "forage.orders.tls.truststore.type=PKCS12\n"
                         + "forage.orders.tls.client.authentication=REQUIRE\n"

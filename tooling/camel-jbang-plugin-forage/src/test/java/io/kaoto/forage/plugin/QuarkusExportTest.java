@@ -842,7 +842,7 @@ class QuarkusExportTest {
                         "org.acme.Start")
                 .directory(dir.toFile())
                 .redirectErrorStream(true);
-        builder.environment().keySet().removeIf(key -> key.startsWith("FORAGE_"));
+        builder.environment().keySet().removeIf(key -> key.startsWith("FORAGE_") || key.equals("TEST_NATIVE_IMAGE"));
         builder.environment().putAll(env);
         Process process = builder.start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -874,6 +874,28 @@ class QuarkusExportTest {
                     JVM, NATIVE_RUN;
                     public static ImageMode current() { return System.getenv("TEST_NATIVE_IMAGE") != null ? NATIVE_RUN : JVM; }
                     public boolean isNativeImage() { return this == NATIVE_RUN; }
+                }
+                """,
+                // reads a name from the environment, else the system properties; expands ${VAR}
+                "org/eclipse/microprofile/config/ConfigProvider.java",
+                """
+                package org.eclipse.microprofile.config;
+                public class ConfigProvider {
+                    public static Config getConfig() { return new Config(); }
+                }
+                """,
+                "org/eclipse/microprofile/config/Config.java",
+                """
+                package org.eclipse.microprofile.config;
+                public class Config {
+                    public <T> java.util.Optional<T> getOptionalValue(String name, Class<T> type) {
+                        String value = System.getenv(name) != null ? System.getenv(name) : System.getProperty(name);
+                        return java.util.Optional.ofNullable(value)
+                                .map(v -> java.util.regex.Pattern.compile("\\\\$\\\\{(\\\\w+)}")
+                                        .matcher(v)
+                                        .replaceAll(m -> System.getenv(m.group(1))))
+                                .map(type::cast);
+                    }
                 }
                 """,
                 "jakarta/enterprise/context/ApplicationScoped.java",

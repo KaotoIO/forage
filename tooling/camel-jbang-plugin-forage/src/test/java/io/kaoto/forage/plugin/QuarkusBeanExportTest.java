@@ -296,7 +296,7 @@ class QuarkusBeanExportTest {
      * 3.40).
      */
     @ParameterizedTest
-    @ValueSource(strings = {"a\\\\b", "pa$w:rd,1", "x$", "pa$$word", "a\\\\$b", "#s3cret"})
+    @ValueSource(strings = {"a\\\\b", "pa$w:rd,1", "x$", "pa$$word", "a\\\\$b"})
     void exportedValueKeepsEveryOtherCharacter(String file) throws IOException {
         Files.writeString(
                 resources.resolve(TLS_FILE), "forage.tls.keystore.path=k.p12\nforage.tls.keystore.password=" + file);
@@ -392,19 +392,18 @@ class QuarkusBeanExportTest {
         Map<String, String> usable = Map.of(
                 "FORAGE_INFLUXDB_URL", "http://prod:8086",
                 "FORAGE_RABBITMQ_CACHE_MODE", "connection",
-                "FORAGE_TLS_KEYSTORE_PATH", "other.p12",
-                "FORAGE_TLS_KEYSTORE_PASSWORD", "#s3cret");
+                "FORAGE_TLS_KEYSTORE_PATH", "other.p12");
         assertThat(QuarkusExportTest.startWithEnvironment(classes, dir, usable)).isEmpty();
 
         Map<String, String> unusable = Map.of(
                 "FORAGE_INFLUXDB_URL", "http://it's",
                 "FORAGE_RABBITMQ_CACHE_MODE", "FAST",
-                "FORAGE_TLS_KEYSTORE_PASSWORD", "#bean:secret");
+                "FORAGE_TLS_KEYSTORE_PASSWORD", "#secret");
         assertThat(QuarkusExportTest.startWithEnvironment(classes, dir, unusable))
                 .contains(
                         "forage.influxdb.url, forage.rabbitmq.cache.mode, forage.tls.keystore.password",
                         "camel.beans.* keys cannot use")
-                .doesNotContain("it's", "FAST", "#bean:secret");
+                .doesNotContain("it's", "FAST", "#secret");
 
         assertThat(QuarkusExportTest.startWithEnvironment(classes, dir, Map.of("FORAGE_INFLUXDB_URL", "\"http://q\"")))
                 .contains("forage.influxdb.url", "camel.beans.* keys cannot use")
@@ -418,6 +417,30 @@ class QuarkusBeanExportTest {
         assertThat(startNative(classes, dir, "classpath:/server.p12")).isEmpty();
         assertThat(startNative(classes, dir, "/etc/tls/other.p12")).isEmpty();
         assertThat(startNative(classes, dir, "other.p12")).contains("forage.tls.keystore.path", "native image");
+    }
+
+    /** The startup warning checks a runtime value as Quarkus expands it for the camel.beans.* keys. */
+    @Test
+    void startupWarningChecksTheExpandedRuntimeValue(@TempDir Path src, @TempDir Path classes, @TempDir Path dir)
+            throws Exception {
+        Files.writeString(resources.resolve(RABBITMQ_FILE), "forage.rabbitmq.host=broker\n");
+        QuarkusExportTest.compileWarning(src, classes, QuarkusExport.translate(resources, new Properties()));
+
+        assertThat(QuarkusExportTest.startWithEnvironment(
+                        classes,
+                        dir,
+                        Map.of(
+                                "FORAGE_RABBITMQ_CACHE_MODE",
+                                "${BROKER_CACHE_MODE}",
+                                "BROKER_CACHE_MODE",
+                                "CONNECTION")))
+                .isEmpty();
+        assertThat(QuarkusExportTest.startWithEnvironment(
+                        classes,
+                        dir,
+                        Map.of("FORAGE_RABBITMQ_CACHE_MODE", "${BROKER_CACHE_MODE}", "BROKER_CACHE_MODE", "FAST")))
+                .contains("forage.rabbitmq.cache.mode", "camel.beans.* keys cannot use")
+                .doesNotContain("FAST");
     }
 
     /** The startup warning names a runtime value with any prefix Camel resolves, never the value. */
@@ -435,11 +458,11 @@ class QuarkusBeanExportTest {
     }
 
     /**
-     * A value starting with a # Camel does not resolve (#s3cret, not #bean:) is exported as any other value; Camel
-     * resolves it only when a bean of that name exists.
+     * A plain #s3cret stays text in a factory argument; in a bean property Camel would bind the bean s3cret when one
+     * exists, so the module stays on forage.*.
      */
     @Test
-    void exportsAPlainHashValue() throws IOException {
+    void plainHashValueIsExportedOnlyAsAFactoryArgument() throws IOException {
         Files.writeString(
                 resources.resolve(INFLUXDB_FILE),
                 "forage.influxdb.url=u\nforage.influxdb.username=admin\nforage.influxdb.password=#s3cret\n");
@@ -447,16 +470,16 @@ class QuarkusBeanExportTest {
 
         QuarkusExport.Result result = QuarkusExport.translate(resources, new Properties());
 
-        assertThat(result.modules()).containsExactly("influxdb", "rabbitmq");
+        assertThat(result.modules()).containsExactly("influxdb");
         assertThat(result.properties())
                 .hasEntrySatisfying(
                         "camel.beans.influxdb",
                         v -> assertThat(v)
                                 .contains(
-                                        "'#valueAs(java.lang.String):${FORAGE_INFLUXDB_PASSWORD:${forage.influxdb.password:#s3cret}}'"))
-                .containsEntry(
-                        "camel.beans.rabbitConnectionFactory.rabbitConnectionFactory.host",
-                        "${FORAGE_RABBITMQ_HOST:${forage.rabbitmq.host:#s3cret}}");
+                                        "'#valueAs(java.lang.String):${FORAGE_INFLUXDB_PASSWORD:${forage.influxdb.password:#s3cret}}'"));
+        assertThat(result.notes())
+                .contains("Forage rabbitmq stays as forage.* configuration: forage.rabbitmq.host cannot be written as a"
+                        + " Camel bean property.");
     }
 
     /** Starts the compiled startup warning as in a native image, with this keystore path. */
@@ -480,6 +503,50 @@ class QuarkusBeanExportTest {
         assertThat(startNative(classes, dir, "classpath:/certs/server.p12")).isEmpty();
         assertThat(startNative(classes, dir, "certs/server.p12")).isEmpty();
         assertThat(startNative(classes, dir, "classpath:/other.p12")).contains("forage.tls.keystore.path");
+    }
+
+    /** A store path without a scheme, also with a leading /, is read from the classpath first: it goes into the image. */
+    @Test
+    void includesAStoreWithoutASchemeWithALeadingSlash() throws IOException {
+        Files.writeString(
+                resources.resolve(TLS_FILE),
+                "forage.tls.keystore.path=/certs/server.p12\nforage.tls.keystore.password=pw\n");
+
+        QuarkusExport.Result result = QuarkusExport.translate(resources, new Properties());
+
+        assertThat(result.properties()).containsEntry("quarkus.native.resources.includes", "certs/server.p12");
+    }
+
+    /** A store name with a comma is one item of the native resources. */
+    @Test
+    void includesAStoreWithACommaAsOneResource() throws IOException {
+        Files.writeString(
+                resources.resolve(TLS_FILE),
+                "forage.tls.keystore.path=classpath:certs/server,2026.p12\nforage.tls.keystore.password=pw\n");
+
+        QuarkusExport.export(resources);
+
+        assertThat(quarkus(Map.of(), Map.of()).getValues("quarkus.native.resources.includes", String.class))
+                .containsExactly("certs/server,2026.p12");
+    }
+
+    /** In a native image, a runtime store of another configuration is in the image too: no warning. */
+    @Test
+    void startupWarningAcceptsTheStoreOfAnotherConfiguration(
+            @TempDir Path src, @TempDir Path classes, @TempDir Path dir) throws Exception {
+        Files.writeString(
+                resources.resolve(TLS_FILE),
+                "forage.blue.tls.keystore.path=blue.p12\nforage.blue.tls.keystore.password=pw\n"
+                        + "forage.green.tls.keystore.path=green.p12\nforage.green.tls.keystore.password=pw\n");
+        QuarkusExport.Result result = QuarkusExport.translate(resources, new Properties());
+        assertThat(result.modules()).containsExactly("tls");
+        QuarkusExportTest.compileWarning(src, classes, result);
+
+        Map<String, String> green = Map.of("TEST_NATIVE_IMAGE", "true", "FORAGE_BLUE_TLS_KEYSTORE_PATH", "green.p12");
+        assertThat(QuarkusExportTest.startWithEnvironment(classes, dir, green)).isEmpty();
+        Map<String, String> other = Map.of("TEST_NATIVE_IMAGE", "true", "FORAGE_BLUE_TLS_KEYSTORE_PATH", "other.p12");
+        assertThat(QuarkusExportTest.startWithEnvironment(classes, dir, other))
+                .contains("forage.blue.tls.keystore.path", "native image");
     }
 
     /** The native lists are also joined with a user profile value, which wins; an escaped comma stays one item. */
@@ -567,6 +634,58 @@ class QuarkusBeanExportTest {
         assertThat(written)
                 .startsWith("quarkus.native.resources.includes=a.txt,b.txt,server.p12\ncamel.main.name=app\n")
                 .containsOnlyOnce("quarkus.native.resources.includes");
+    }
+
+    /** An indexed user list wins over a plain one, also of a profile: the generated items are added as its next indexes. */
+    @Test
+    void writeExtendsTheUserIndexedBuildArguments() throws IOException {
+        Files.writeString(
+                resources.resolve("application.properties"),
+                BUILD_ARGS + "[0]=-J-Dexample=1\n%prod." + BUILD_ARGS + "[2]=-J-Dexample=2\n");
+        Files.writeString(resources.resolve(RABBITMQ_FILE), "forage.rabbitmq.host=broker\n");
+
+        QuarkusExport.export(resources);
+
+        String netty = "--initialize-at-run-time=com.rabbitmq.client.impl.NettyFrameHandlerFactory";
+        assertThat(quarkus(Map.of(), Map.of()).getValues(BUILD_ARGS, String.class))
+                .containsExactly("-J-Dexample=1", netty, netty + "$NettyFrameHandler");
+        assertThat(new SmallRyeConfigBuilder()
+                        .addDefaultInterceptors()
+                        .withProfile("prod")
+                        .withSources(new PropertiesConfigSource(
+                                QuarkusExportTest.read(resources.resolve("application.properties")), "app", 250))
+                        .build()
+                        .getValues(BUILD_ARGS, String.class))
+                // SmallRye overrides the indexes one by one: the profile also gets the indexes it does not set
+                .contains("-J-Dexample=2", netty, netty + "$NettyFrameHandler");
+        assertThat(Files.readString(resources.resolve("application.properties")))
+                .doesNotContain(BUILD_ARGS + "=");
+    }
+
+    /** A profile file setting a native list replaces the list of application.properties: it is extended too. */
+    @Test
+    void writeExtendsTheResourcesOfAProfileFile() throws IOException {
+        Files.writeString(
+                resources.resolve("application-prod.properties"), "quarkus.native.resources.includes=logo.png\n");
+        Files.writeString(resources.resolve("application-dev.properties"), "camel.main.name=dev\n");
+        Files.writeString(
+                resources.resolve(TLS_FILE),
+                "forage.tls.keystore.path=classpath:server.p12\nforage.tls.keystore.password=pw\n");
+
+        QuarkusExport.export(resources);
+
+        assertThat(new SmallRyeConfigBuilder()
+                        .addDefaultInterceptors()
+                        .withProfile("prod")
+                        .withSources(new PropertiesConfigSource(
+                                QuarkusExportTest.read(resources.resolve("application.properties")), "app", 250))
+                        .withSources(new PropertiesConfigSource(
+                                QuarkusExportTest.read(resources.resolve("application-prod.properties")), "prod", 251))
+                        .build()
+                        .getValues("quarkus.native.resources.includes", String.class))
+                .containsExactly("logo.png", "server.p12");
+        assertThat(Files.readString(resources.resolve("application-dev.properties")))
+                .isEqualTo("camel.main.name=dev\n");
     }
 
     /**

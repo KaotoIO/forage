@@ -79,13 +79,14 @@ final class QuarkusExport {
      */
     static final String STRING_ARGUMENT = "#valueAs(java.lang.String):";
 
-    /** The start of a value Camel resolves when it binds a bean ({@code PropertyBindingSupport}), e.g. {@code #bean:x}. */
-    private static final String REFERENCE = "#(bean:|type:|class:|valueAs\\(|property:|autowired)";
-
     /** A factory argument Camel unquotes ({@code StringHelper.removeLeadingAndEndingQuotes}). */
     private static final Pattern QUOTED_ARGUMENT = Pattern.compile("\\s*\".*\"\\s*");
 
-    private static final Pattern REFERENCE_VALUE = Pattern.compile("\\s*" + REFERENCE + ".*", Pattern.DOTALL);
+    /**
+     * A bean property value Camel may resolve: also a plain {@code #name}, which Camel replaces by the bean of that name
+     * when one exists ({@code PropertyBindingSupport}, reflection).
+     */
+    private static final String PROPERTY_REFERENCE = "\\s*#.*";
 
     /**
      * A resource path Camel reads from the classpath: {@code classpath:} (leading {@code /} dropped, as Camel does), or no
@@ -163,17 +164,13 @@ final class QuarkusExport {
         Properties existing = read(application, StandardCharsets.UTF_8);
         Result result = translate(resources, existing, allowed);
         Properties added = new Properties();
-        Map<String, String> joined = new TreeMap<>();
+        Map<String, String> lists = new TreeMap<>();
         result.properties().forEach((key, value) -> {
             if (LISTS.contains(key)) {
-                // keep the user's entries, also of a profile (%prod.<key> wins over <key>), on their own line: a
-                // second line of a key makes Quarkus log a duplicate value
-                for (String user : existing.stringPropertyNames()) {
-                    if (user.equals(key) || (user.startsWith("%") && user.endsWith("." + key))) {
-                        joined.put(user, join(existing.getProperty(user), value));
-                    }
-                }
-                if (!existing.containsKey(key)) {
+                lists.put(key, value);
+                // an indexed <key>[i] wins over <key>
+                if (!existing.containsKey(key)
+                        && existing.stringPropertyNames().stream().noneMatch(k -> k.startsWith(key + "["))) {
                     added.setProperty(key, value);
                 }
             } else if (!existing.containsKey(key)) {
@@ -185,21 +182,70 @@ final class QuarkusExport {
                 added.setProperty(key, user == null ? value : existing.getProperty(user));
             }
         });
+        joinLists(application, existing, lists, added);
+        append(application, added);
+        // a profile file setting a list replaces the list of application.properties
+        try (Stream<Path> files = Files.list(resources)) {
+            for (Path file : files.filter(f -> f.getFileName().toString().matches("application-.+\\.properties"))
+                    .toList()) {
+                Properties indexed = new Properties();
+                joinLists(file, read(file, StandardCharsets.ISO_8859_1), lists, indexed);
+                append(file, indexed);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Joins the generated {@code lists} into the entries of the same key the file sets, also of a profile
+     * ({@code %prod.<key>} wins over {@code <key>}), on their own line: a second line of a key makes Quarkus log a
+     * duplicate value. An indexed {@code <key>[i]} wins over {@code <key>}: the generated items missing there go to
+     * {@code indexed} as the next indexes.
+     */
+    private static void joinLists(Path file, Properties existing, Map<String, String> lists, Properties indexed)
+            throws IOException {
+        Map<String, String> joined = new TreeMap<>();
+        lists.forEach((key, value) -> {
+            Pattern index = Pattern.compile("(%[^.]+\\.)?" + Pattern.quote(key) + "\\[(\\d+)]");
+            Map<String, Integer> last = new TreeMap<>(); // per profile prefix: the highest index
+            Map<String, Set<String>> items = new TreeMap<>();
+            for (String user : existing.stringPropertyNames()) {
+                if (user.equals(key) || (user.startsWith("%") && user.endsWith("." + key))) {
+                    joined.put(user, join(existing.getProperty(user), value));
+                }
+                Matcher m = index.matcher(user);
+                if (m.matches()) {
+                    String profile = m.group(1) == null ? "" : m.group(1);
+                    last.merge(profile, Integer.parseInt(m.group(2)), Math::max);
+                    items.computeIfAbsent(profile, p -> new TreeSet<>()).add(existing.getProperty(user));
+                }
+            }
+            last.forEach((profile, i) -> {
+                int next = i;
+                for (String item : items(value)) {
+                    String unescaped = unescape(item);
+                    if (!items.get(profile).contains(unescaped)) {
+                        indexed.setProperty(profile + key + "[" + ++next + "]", unescaped);
+                    }
+                }
+            });
+        });
         if (!joined.isEmpty()) {
             Files.writeString(
-                    application,
-                    replaceLines(Files.readString(application, StandardCharsets.UTF_8), joined),
-                    StandardCharsets.UTF_8);
+                    file, replaceLines(Files.readString(file, StandardCharsets.UTF_8), joined), StandardCharsets.UTF_8);
         }
-        if (!added.isEmpty()) {
+    }
+
+    /** Appends the properties to the file, under a comment. */
+    private static void append(Path file, Properties properties) throws IOException {
+        if (!properties.isEmpty()) {
             Files.writeString(
-                    application,
-                    "\n# Forage configuration as Quarkus configuration\n" + lines(added),
+                    file,
+                    "\n# Forage configuration as Quarkus configuration\n" + lines(properties),
                     StandardCharsets.US_ASCII,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND);
         }
-        return result;
     }
 
     /** The properties as lines, escaped as ASCII, without the date comment. */
@@ -379,6 +425,16 @@ final class QuarkusExport {
             } else if (exports.containsKey(module)) {
                 exports.get(module).run();
             }
+        }
+        // a classpath resource the export included, also for another configuration, is in the native image
+        String included = result.properties().get(RESOURCES);
+        if (included != null) {
+            String paths = String.join(
+                    "|",
+                    items(included).stream()
+                            .map(item -> Pattern.quote(unescape(item)))
+                            .toList());
+            result.nativeUnusable().replaceAll((key, pattern) -> "(?!(classpath:/*)?(" + paths + ")$)" + pattern);
         }
         for (var unsupported : catalog.getQuarkusUnsupported().entrySet()) {
             if (configured(resources, application, unsupported.getKey())) {
@@ -629,8 +685,7 @@ final class QuarkusExport {
             if (v == null) {
                 continue;
             }
-            if (REFERENCE_VALUE.matcher(v).matches()) {
-                // Camel would resolve it (#bean:, #type:, ...); a plain #name only when a bean of that name exists
+            if (Pattern.compile(PROPERTY_REFERENCE, Pattern.DOTALL).matcher(v).matches()) {
                 return key + " cannot be written as a Camel bean property";
             }
             for (String path : property.getValue()) {
@@ -658,8 +713,8 @@ final class QuarkusExport {
         lines.forEach((path, v) -> {
             translated.put(base + "." + path, v);
             keys.add(sources.get(path));
-            // Camel resolves it (#bean:, #type:, ...)
-            unusable.merge(sources.get(path), "\\s*" + REFERENCE + ".*", QuarkusExport::either);
+            // Camel may resolve it (#bean:, #type:, #name, ...)
+            unusable.merge(sources.get(path), PROPERTY_REFERENCE, QuarkusExport::either);
         });
         for (var accepted : bean.getValues().entrySet()) {
             String key = prefix + accepted.getKey();
@@ -687,16 +742,14 @@ final class QuarkusExport {
                 continue;
             }
             String v = values.getOrDefault(prefix + key, "");
-            String path = v.startsWith("classpath:")
-                    ? v.substring("classpath:".length()).replaceFirst("^/+", "")
-                    : v;
+            // Camel reads a path without a scheme first from the classpath, also with a leading /
+            String path = (v.startsWith("classpath:") ? v.substring("classpath:".length()) : v).replaceFirst("^/+", "");
             if (!path.isBlank() && CLASSPATH_PATH.matcher(path).matches()) {
-                translated.merge(RESOURCES, path, QuarkusExport::join);
-                // another classpath resource at runtime is not in the image
-                nativeUnusable.put(prefix + key, "(?!(classpath:/*)?" + Pattern.quote(path) + "$)" + CLASSPATH_PATH);
-            } else {
-                nativeUnusable.put(prefix + key, CLASSPATH_PATH.pattern());
+                // one list item, also with a comma
+                translated.merge(RESOURCES, path.replace(",", "\\,"), QuarkusExport::join);
             }
+            // a classpath resource at runtime not in the image: translate(...) excludes the included ones
+            nativeUnusable.put(prefix + key, CLASSPATH_PATH.pattern());
         }
         if (!bean.getNativeBuildArgs().isEmpty()) {
             translated.merge(BUILD_ARGS, String.join(",", bean.getNativeBuildArgs()), QuarkusExport::join);
@@ -752,10 +805,14 @@ final class QuarkusExport {
         return keys;
     }
 
-    /** Joins two comma-separated lists without duplicates; an escaped {@code \,} does not separate, {@code \\,} does. */
+    /** Joins two comma-separated lists without duplicates. */
     private static String join(String a, String b) {
+        return String.join(",", items(a + "," + b));
+    }
+
+    /** The items of a comma-separated list, as written; an escaped {@code \,} does not separate, {@code \\,} does. */
+    private static Set<String> items(String list) {
         Set<String> items = new LinkedHashSet<>();
-        String list = a + "," + b;
         StringBuilder item = new StringBuilder();
         for (int i = 0; i <= list.length(); i++) {
             char c = i < list.length() ? list.charAt(i) : ',';
@@ -770,7 +827,12 @@ final class QuarkusExport {
                 item.append(c);
             }
         }
-        return String.join(",", items);
+        return items;
+    }
+
+    /** A list item as Quarkus reads it: {@code \,} is {@code ,}, {@code \\} is {@code \}. */
+    private static String unescape(String item) {
+        return item.replaceAll("\\\\(.)", "$1");
     }
 
     /** Why other files keep the module forage.*, or {@code null}. */
@@ -853,6 +915,8 @@ final class QuarkusExport {
                 import jakarta.enterprise.context.ApplicationScoped;
                 import jakarta.enterprise.event.Observes;
                 import org.apache.camel.quarkus.main.events.BeforeConfigure;
+                import org.eclipse.microprofile.config.Config;
+                import org.eclipse.microprofile.config.ConfigProvider;
                 import org.jboss.logging.Logger;
 
                 /**
@@ -950,7 +1014,7 @@ final class QuarkusExport {
                         if (!unusable.isEmpty()) {
                             Logger.getLogger(%s.class).warnf(
                                     "Forage key(s) %%s set to a value the exported camel.beans.* keys cannot use: a ' or \\"...\\" in a"
-                                            + " factory argument, a leading #bean:, #type:, #class:, #valueAs(, #property: or #autowired (Camel resolves it), a value Forage would replace"
+                                            + " factory argument, a leading # in a bean property (Camel may resolve it), a value Forage would replace"
                                             + " by its default, or in a native image a classpath resource the export did not"
                                             + " include. Set them before the export, or export with"
                                             + " FORAGE_QUARKUS_TRANSLATION_SKIP=true",
@@ -958,7 +1022,10 @@ final class QuarkusExport {
                         }
                     }
 
-                    /** The FORAGE_* variable, else the -Dforage.* property of a key, or null. */
+                    /**
+                     * The FORAGE_* variable, else the -Dforage.* property of a key, or null; expanded as the camel.beans.*
+                     * expression ${FORAGE_<KEY>:${forage.<key>:...}} reads it.
+                     */
                     private static String runtimeValue(String key) {
                         String value = System.getProperty(key);
                         for (var env : System.getenv().entrySet()) {
@@ -966,7 +1033,17 @@ final class QuarkusExport {
                                 value = env.getValue();
                             }
                         }
-                        return value;
+                        if (value == null) {
+                            return null;
+                        }
+                        try {
+                            Config config = ConfigProvider.getConfig();
+                            return config.getOptionalValue(key.replace('.', '_').toUpperCase(Locale.ROOT), String.class)
+                                    .or(() -> config.getOptionalValue(key, String.class))
+                                    .orElse(value);
+                        } catch (RuntimeException e) {
+                            return value; // an expression Quarkus cannot expand
+                        }
                     }
 
                     /** The environment name Quarkus reads for a key: other than letters and digits as {@code _}, upper case. */

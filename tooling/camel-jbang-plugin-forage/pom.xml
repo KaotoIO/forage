@@ -84,6 +84,17 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- the classes of the exported camel.beans.*, for Camel to bind them -->
+        <dependency>
+            <groupId>org.apache.camel</groupId>
+            <artifactId>camel-influxdb</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.amqp</groupId>
+            <artifactId>spring-rabbit</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

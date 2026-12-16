@@ -192,8 +192,8 @@ Files are searched in this order:
 
 !!! note "Quarkus export"
     An app exported with `camel export --runtime=quarkus` does not read the module files of the modules
-    the export translates (JDBC datasources, the default Artemis connection factory): it writes their values
-    as `quarkus.*` keys. A module the export keeps on `forage.*` still reads its files. A module file mounted later in `FORAGE_CONFIG_DIR`, the working directory or `~/.forage` is
+    the export translates: it writes their values as `quarkus.*` keys (JDBC datasources, the default Artemis
+    connection factory) or `camel.beans.*` keys (InfluxDB 1, Spring RabbitMQ, TLS). A module the export keeps on `forage.*` still reads its files. A module file mounted later in `FORAGE_CONFIG_DIR`, the working directory or `~/.forage` is
     ignored, and the app logs a warning naming it. Set the keys as `FORAGE_*`, `-Dforage.*` or in
     `config/application.properties` instead, or export with `FORAGE_QUARKUS_TRANSLATION_SKIP=true`.
     See the [migration guide](../guides/migration.md#upgrading-to-164).

@@ -46,7 +46,7 @@ public final class RoutePolicyFactoryConfigEntries extends ConfigEntries {
     public static final ConfigModule POLICY_NAME = ConfigModule.ofBeanName(
             RoutePolicyFactoryConfig.class,
             "forage.route.policy.{routeId}.name",
-            "Route policy to apply to the route, for example flip or schedule. Several policies can be listed, comma-separated, but only the last one is applied to the route",
+            "Comma-separated route policies, for example schedule,flip. Each callback runs in the listed order. The last write to the same property wins within that callback.",
             "Route Policy",
             false,
             ConfigTag.COMMON,

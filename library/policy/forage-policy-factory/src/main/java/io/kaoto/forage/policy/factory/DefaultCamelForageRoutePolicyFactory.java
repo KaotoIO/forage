@@ -31,7 +31,7 @@ import io.kaoto.forage.core.policy.RoutePolicyProvider;
  * <p><strong>Behavior Rules:</strong>
  * <ul>
  *   <li>Unknown policy names: log WARNING, skip, continue with others</li>
- *   <li>Multiple policies: apply in order (last wins on conflict)</li>
+ *   <li>Multiple policies: invoke each callback in order. The last write to the same property wins.</li>
  *   <li>No policies configured: return null</li>
  * </ul>
  *
@@ -135,12 +135,6 @@ public class DefaultCamelForageRoutePolicyFactory implements RoutePolicyFactory 
             return policies.get(0);
         }
 
-        // For multiple policies, return the last one (last wins semantics)
-        // Future enhancement: could return a CompositeRoutePolicy
-        LOG.info(
-                "Multiple policies configured for route '{}'. Applying last-wins semantics: {}",
-                routeId,
-                policies.get(policies.size() - 1).getClass().getSimpleName());
-        return policies.get(policies.size() - 1);
+        return new CompositeRoutePolicy(policies);
     }
 }

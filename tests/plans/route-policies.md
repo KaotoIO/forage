@@ -564,10 +564,22 @@ echo "PASS: Phase 5 cleanup complete"
 
 Leave the schedule window unrestricted so the test works at any time of day. Check the policies' actual startup callbacks in order. The factory can log both names even when only the last policy runs.
 
+Run the steps in the same shell. If a check fails, it prints the log and cleans up before exiting with a nonzero status.
+
 ### Step 6.1: Create the project and start Camel
 
 ```bash
-PROJECT_DIR=$(mktemp -d)
+cleanup_phase6() {
+  [ -n "${PROJECT_DIR:-}" ] || return 0
+  rm -rf "${PROJECT_DIR}" 2>/dev/null || true
+  if [ -d "${PROJECT_DIR}" ]; then
+    echo "FAIL: could not remove ${PROJECT_DIR}" >&2
+    return 1
+  fi
+  unset PROJECT_DIR
+}
+
+PROJECT_DIR=$(mktemp -d) || exit 1
 cat > "${PROJECT_DIR}/application.properties" <<'PROPS'
 forage.route.policy.orders.name=schedule,flip
 forage.route.policy.orders.schedule.timezone=UTC
@@ -594,10 +606,12 @@ cat > "${PROJECT_DIR}/route.camel.yaml" <<'ROUTE'
 ROUTE
 
 if (cd "${PROJECT_DIR}" && camel run application.properties route.camel.yaml --max-seconds=5) > "${PROJECT_DIR}/output.log" 2>&1; then
-  echo "PASS: Camel ran the two routes"
+  echo "PASS: Camel exited successfully"
 else
   echo "FAIL: Camel could not run the project"
   cat "${PROJECT_DIR}/output.log"
+  cleanup_phase6
+  exit 1
 fi
 ```
 
@@ -615,14 +629,16 @@ if awk '
 else
   echo "FAIL: missing or out-of-order policy callbacks or handover"
   cat "${PROJECT_DIR}/output.log"
+  cleanup_phase6
+  exit 1
 fi
 ```
 
 ### Step 6.3: Cleanup
 
 ```bash
-rm -rf "${PROJECT_DIR}" 2>/dev/null || true
-unset PROJECT_DIR
+cleanup_phase6 || exit 1
+echo "PASS: no Phase 6 temporary directory remains"
 ```
 
 ---

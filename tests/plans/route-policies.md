@@ -560,11 +560,94 @@ echo "PASS: Phase 5 cleanup complete"
 
 ---
 
-## Phase 6: Cleanup
+## Phase 6: Combine schedule and flip on one route
+
+Leave the schedule window unrestricted so the test works at any time of day. Check the policies' actual startup callbacks in order. The factory can log both names even when only the last policy runs.
+
+Run the steps in the same shell. If a check fails, it prints the log and cleans up before exiting with a nonzero status.
+
+### Step 6.1: Create the project and start Camel
+
+```bash
+cleanup_phase6() {
+  [ -n "${PROJECT_DIR:-}" ] || return 0
+  rm -rf "${PROJECT_DIR}" 2>/dev/null || true
+  if [ -d "${PROJECT_DIR}" ]; then
+    echo "FAIL: could not remove ${PROJECT_DIR}" >&2
+    return 1
+  fi
+  unset PROJECT_DIR
+}
+
+PROJECT_DIR=$(mktemp -d) || exit 1
+cat > "${PROJECT_DIR}/application.properties" <<'PROPS'
+forage.route.policy.orders.name=schedule,flip
+forage.route.policy.orders.schedule.timezone=UTC
+forage.route.policy.orders.flip.paired-route=standby
+forage.route.policy.orders.flip.initially-active=true
+PROPS
+
+cat > "${PROJECT_DIR}/route.camel.yaml" <<'ROUTE'
+- route:
+    id: orders
+    from:
+      uri: "timer:orders?delay=500&repeatCount=1"
+      steps:
+        - log:
+            message: "Processed an order"
+- route:
+    id: standby
+    autoStartup: false
+    from:
+      uri: "timer:standby?delay=500&repeatCount=1"
+      steps:
+        - log:
+            message: "Standby took over"
+ROUTE
+
+if (cd "${PROJECT_DIR}" && camel run application.properties route.camel.yaml --max-seconds=5) > "${PROJECT_DIR}/output.log" 2>&1; then
+  echo "PASS: Camel exited successfully"
+else
+  echo "FAIL: Camel could not run the project"
+  cat "${PROJECT_DIR}/output.log"
+  cleanup_phase6
+  exit 1
+fi
+```
+
+### Test 6.2: Verify both policies start and standby takes over
+
+```bash
+if awk '
+  /Starting schedule route policy for route orders/ { schedule = NR }
+  /Starting flip route policy for route orders/ { flip = NR }
+  /Exchange completed on route .*orders.*flipping to paired route .*standby/ { switched = NR }
+  /Standby took over/ { standby = NR }
+  END { exit !(schedule && schedule < flip && flip < switched && switched < standby) }
+' "${PROJECT_DIR}/output.log"; then
+  echo "PASS: schedule and flip started in order and standby took over"
+else
+  echo "FAIL: missing or out-of-order policy callbacks or handover"
+  cat "${PROJECT_DIR}/output.log"
+  cleanup_phase6
+  exit 1
+fi
+```
+
+### Step 6.3: Cleanup
+
+```bash
+cleanup_phase6 || exit 1
+echo "PASS: no Phase 6 temporary directory remains"
+```
+
+---
+
+## Phase 7: Cleanup
 
 Final cleanup in case any earlier phase was interrupted.
 
-### Step 6.1: Kill any remaining Camel process
+### Step 7.1: Kill any remaining Camel process
 
 ```bash
 if [ -n "${CAMEL_PID}" ]; then
@@ -576,7 +659,7 @@ else
 fi
 ```
 
-### Step 6.2: Remove temporary directory
+### Step 7.2: Remove temporary directory
 
 ```bash
 if [ -n "${PROJECT_DIR}" ] && [ -d "${PROJECT_DIR}" ]; then
@@ -605,4 +688,5 @@ fi
 | 4 | 4.4 | Policy factory logs disabled status | Low |
 | 5 | 5.2 | Exports to camel-main, spring-boot and quarkus declare the policy modules | Critical |
 | 5 | 5.3 | Route policy properties validate without warnings | High |
-| 6 | 6.1-6.2 | Final cleanup | High |
+| 6 | 6.2 | Both policies start in order and standby takes over | Critical |
+| 7 | 7.1-7.2 | Final cleanup | High |

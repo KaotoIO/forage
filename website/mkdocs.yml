@@ -138,6 +138,7 @@ nav:
   - Guides:
       - guides/index.md
       - Camel JBang: guides/camel-jbang.md
+      - Combining route policies: guides/combining-route-policies.md
       - Forage Catalog: guides/forage-catalog.md
       - Troubleshooting: guides/troubleshooting.md
       - Migration Guide: guides/migration.md

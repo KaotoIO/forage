@@ -1,11 +1,16 @@
 package io.kaoto.forage.policy.factory;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.apache.camel.CamelContext;
+import org.apache.camel.Exchange;
+import org.apache.camel.Route;
+import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.camel.spi.RoutePolicy;
 import org.apache.camel.support.RoutePolicySupport;
@@ -127,32 +132,146 @@ class DefaultCamelForageRoutePolicyFactoryTest {
     @DisplayName("Multiple Policies Tests")
     class MultiplePoliciesTests {
 
-        @Test
-        @DisplayName("Should apply last-wins semantics for multiple policies")
-        void shouldApplyLastWinsSemanticsForMultiplePolicies() {
-            TestRoutePolicy firstPolicy = new TestRoutePolicy("first");
-            TestRoutePolicy lastPolicy = new TestRoutePolicy("last");
-            testRegistry.registerProvider("schedule", new TestRoutePolicyProvider("schedule", firstPolicy));
-            testRegistry.registerProvider("flip", new TestRoutePolicyProvider("flip", lastPolicy));
-            testConfig.setPolicyNames("myRoute", "schedule,flip");
+        private final List<String> events = new ArrayList<>();
+        private final RecordingPolicy schedule = new RecordingPolicy("schedule", events);
+        private final RecordingPolicy flip = new RecordingPolicy("flip", events);
 
-            RoutePolicy result = factory.createRoutePolicy(camelContext, "myRoute", null);
+        @BeforeEach
+        void registerPolicies() {
+            testRegistry.registerProvider("schedule", new TestRoutePolicyProvider("schedule", schedule));
+            testRegistry.registerProvider("flip", new TestRoutePolicyProvider("flip", flip));
+        }
 
-            assertThat(result).isSameAs(lastPolicy);
+        private void startRoute(String policies) throws Exception {
+            testConfig.setPolicyNames("myRoute", policies);
+            camelContext.addRoutePolicyFactory(factory);
+            camelContext.addRoutes(new RouteBuilder() {
+                @Override
+                public void configure() {
+                    from("direct:orders").routeId("myRoute").to("mock:orders");
+                }
+            });
+            camelContext.start();
+        }
+
+        private Exchange sendOrder() throws Exception {
+            try (var producer = camelContext.createProducerTemplate()) {
+                return producer.send(
+                        "direct:orders", exchange -> exchange.getMessage().setBody("order"));
+            }
         }
 
         @Test
-        @DisplayName("Should handle comma-separated list with spaces")
-        void shouldHandleCommaSeparatedListWithSpaces() {
-            TestRoutePolicy firstPolicy = new TestRoutePolicy("first");
-            TestRoutePolicy lastPolicy = new TestRoutePolicy("last");
-            testRegistry.registerProvider("schedule", new TestRoutePolicyProvider("schedule", firstPolicy));
-            testRegistry.registerProvider("flip", new TestRoutePolicyProvider("flip", lastPolicy));
-            testConfig.setPolicyNames("myRoute", "schedule , flip");
+        @DisplayName("Should forward every route and exchange callback in configuration order")
+        void shouldApplyBothPoliciesToTheRoute() throws Exception {
+            startRoute("schedule,flip");
+            assertThat(schedule.isStarted()).isTrue();
+            assertThat(flip.isStarted()).isTrue();
+            assertThat(sendOrder().getProperty("policy")).isEqualTo("flip");
 
-            RoutePolicy result = factory.createRoutePolicy(camelContext, "myRoute", null);
+            var controller = camelContext.getRouteController();
+            controller.suspendRoute("myRoute");
+            controller.resumeRoute("myRoute");
+            controller.stopRoute("myRoute");
+            camelContext.removeRoute("myRoute");
 
-            assertThat(result).isSameAs(lastPolicy);
+            assertThat(events)
+                    .containsExactly(
+                            "schedule:init", "flip:init",
+                            "schedule:start", "flip:start",
+                            "schedule:begin", "flip:begin",
+                            "schedule:done", "flip:done",
+                            "schedule:suspend", "flip:suspend",
+                            "schedule:resume", "flip:resume",
+                            "schedule:stop", "flip:stop",
+                            "schedule:remove", "flip:remove");
+        }
+
+        @Test
+        @DisplayName("Should keep valid policies in order and let the last write win")
+        void shouldApplyLastWriteOnConflict() throws Exception {
+            testRegistry.registerProvider("bad", new FailingRoutePolicyProvider("bad"));
+            testRegistry.registerProvider("empty", new TestRoutePolicyProvider("empty", null));
+            startRoute(" flip ,unknown,,bad,empty, schedule ");
+            events.clear();
+
+            assertThat(sendOrder().getProperty("policy")).isEqualTo("schedule");
+            assertThat(events).containsExactly("flip:begin", "schedule:begin", "flip:done", "schedule:done");
+        }
+
+        @Test
+        @DisplayName("Should isolate exchange failures and skip stopped policies")
+        void shouldContinueAfterExchangeCallbackFailure() throws Exception {
+            RoutePolicy broken = new RoutePolicySupport() {
+                @Override
+                public void onExchangeBegin(Route route, Exchange exchange) {
+                    events.add("broken:begin");
+                    throw new IllegalStateException("Failed to begin");
+                }
+
+                @Override
+                public void onExchangeDone(Route route, Exchange exchange) {
+                    events.add("broken:done");
+                    throw new IllegalStateException("Failed to finish");
+                }
+            };
+            testRegistry.registerProvider("broken", new TestRoutePolicyProvider("broken", broken));
+            startRoute("broken,schedule,flip");
+            schedule.stop();
+            events.clear();
+
+            assertThat(sendOrder().getProperty("policy")).isEqualTo("flip");
+            assertThat(events).containsExactly("broken:begin", "flip:begin", "broken:done", "flip:done");
+        }
+    }
+
+    static class RecordingPolicy extends TestRoutePolicy {
+        private final List<String> events;
+
+        RecordingPolicy(String name, List<String> events) {
+            super(name);
+            this.events = events;
+        }
+
+        @Override
+        public void onInit(Route route) {
+            events.add(getName() + ":init");
+        }
+
+        @Override
+        public void onStart(Route route) {
+            events.add(getName() + ":start");
+        }
+
+        @Override
+        public void onSuspend(Route route) {
+            events.add(getName() + ":suspend");
+        }
+
+        @Override
+        public void onResume(Route route) {
+            events.add(getName() + ":resume");
+        }
+
+        @Override
+        public void onStop(Route route) {
+            events.add(getName() + ":stop");
+        }
+
+        @Override
+        public void onRemove(Route route) {
+            events.add(getName() + ":remove");
+        }
+
+        @Override
+        public void onExchangeBegin(Route route, Exchange exchange) {
+            events.add(getName() + ":begin");
+            exchange.setProperty("policy", getName());
+        }
+
+        @Override
+        public void onExchangeDone(Route route, Exchange exchange) {
+            events.add(getName() + ":done");
         }
     }
 
